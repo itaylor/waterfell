@@ -1,0 +1,357 @@
+// Runtime packet assembler - builds the first prompt for an agent context
+
+import * as fs from "fs/promises";
+import * as path from "path";
+import {
+  ProjectState,
+  AgentRecord,
+  TaskRecord,
+  WorkspaceConfig,
+  RolesConfig,
+  PhasesConfig,
+  ToolPolicyConfig,
+} from "./types.js";
+
+export class RuntimePacketAssembler {
+  private waterfellRoot: string;
+
+  constructor(waterfellRoot: string) {
+    this.waterfellRoot = waterfellRoot;
+  }
+
+  async assemblePacket(
+    state: ProjectState,
+    agent: AgentRecord,
+    workspace: WorkspaceConfig,
+    roles: RolesConfig,
+    _phases: PhasesConfig,
+    _toolPolicy: ToolPolicyConfig,
+  ): Promise<string> {
+    const task = state.tasks.find((t) => t.id === agent.current_task_id);
+    if (!task) {
+      throw new Error(
+        `Task ${agent.current_task_id} not found for agent ${agent.name}`,
+      );
+    }
+
+    // 1. Build header
+    const header = this.buildHeader(state, agent, task);
+
+    // 2. Load Big Boss imperatives
+    const imperatives = await this.loadMarkdown(
+      state.big_boss_imperatives_path,
+    );
+
+    // 3. Load role charter
+    const roleCharter = await this.loadRoleCharter(agent.role, roles);
+
+    // 4. Load phase contract
+    const phaseContract = await this.loadPhaseContract(
+      state,
+      state.current_phase,
+    );
+
+    // 5. Load global role memories
+    const globalMemories = await this.loadGlobalRoleMemories(agent.role);
+
+    // 6. Load repo-local role memories
+    const repoMemories = await this.loadRepoLocalMemories(
+      agent.role,
+      agent.scope_repos,
+      workspace,
+    );
+
+    // 7. Load task brief
+    const taskBrief = await this.loadMarkdown(task.brief_path);
+
+    // 8. Load previous day summary (if any)
+    const previousSummary = await this.loadPreviousDaySummary(agent);
+
+    // 9. Build workspace context
+    const workspaceContext = this.buildWorkspaceContext(
+      state,
+      agent,
+      workspace,
+    );
+
+    // 10. Assemble final packet
+    return this.formatPacket(
+      header,
+      imperatives,
+      roleCharter,
+      phaseContract,
+      globalMemories,
+      repoMemories,
+      taskBrief,
+      previousSummary,
+      workspaceContext,
+    );
+  }
+
+  private buildHeader(
+    state: ProjectState,
+    agent: AgentRecord,
+    task: TaskRecord,
+  ): string {
+    const scopeDesc =
+      agent.scope_repos.length > 0
+        ? `repo: ${agent.scope_repos.join(", ")}`
+        : "project-wide";
+
+    return `Project: ${state.project_id} — "${state.project_name}"
+Phase: ${state.current_phase}
+You are: ${agent.role}
+Agent: ${agent.name}
+Day: ${agent.day}
+Current Task: ${task.id} — ${task.title}
+Scope: ${scopeDesc}`;
+  }
+
+  private async loadMarkdown(relPath: string): Promise<string> {
+    try {
+      const fullPath = path.join(this.waterfellRoot, relPath);
+      return await fs.readFile(fullPath, "utf-8");
+    } catch (error: any) {
+      if (error.code === "ENOENT") {
+        return "(not yet written)";
+      }
+      throw error;
+    }
+  }
+
+  private async loadRoleCharter(
+    roleId: string,
+    roles: RolesConfig,
+  ): Promise<string> {
+    const roleDef = roles.roles.find((r) => r.id === roleId);
+    if (!roleDef) {
+      return `Role: ${roleId} (charter not found)`;
+    }
+
+    // Try to load from roles/<role_id>/charter.md
+    const charterPath = path.join(
+      this.waterfellRoot,
+      "roles",
+      roleId,
+      "charter.md",
+    );
+    try {
+      return await fs.readFile(charterPath, "utf-8");
+    } catch {
+      return `Role: ${roleDef.display_name}
+(Charter file not yet created at roles/${roleId}/charter.md)`;
+    }
+  }
+
+  private async loadPhaseContract(
+    state: ProjectState,
+    phaseId: string,
+  ): Promise<string> {
+    const contract = state.phase_contracts.find((pc) => pc.phase === phaseId);
+    if (!contract) {
+      return `Phase: ${phaseId} (no contract found)`;
+    }
+
+    if (contract.status === "not_started") {
+      return `Phase: ${phaseId}
+Status: not yet started
+No contract declared yet for this phase.`;
+    }
+
+    const content = await this.loadMarkdown(contract.contract_path);
+    return `Phase: ${phaseId}
+Status: ${contract.status}
+Declared by: ${contract.declared_by}
+Declared at: ${contract.declared_at}
+
+${content}`;
+  }
+
+  private async loadGlobalRoleMemories(roleId: string): Promise<string[]> {
+    const memoriesDir = path.join(this.waterfellRoot, "roles", roleId);
+    const indexPath = path.join(memoriesDir, "index.md");
+    const notesDir = path.join(memoriesDir, "notes");
+
+    const memories: string[] = [];
+
+    // Load index if exists
+    try {
+      await fs.readFile(indexPath, "utf-8");
+      memories.push(`- roles/${roleId}/index.md`);
+    } catch {
+      // No index, that's ok
+    }
+
+    // Load all notes
+    try {
+      const noteFiles = await fs.readdir(notesDir);
+      for (const file of noteFiles) {
+        if (file.endsWith(".md")) {
+          memories.push(`- roles/${roleId}/notes/${file}`);
+        }
+      }
+    } catch {
+      // No notes dir, that's ok
+    }
+
+    return memories;
+  }
+
+  private async loadRepoLocalMemories(
+    roleId: string,
+    scopeRepos: string[],
+    workspace: WorkspaceConfig,
+  ): Promise<string[]> {
+    if (scopeRepos.length === 0) {
+      return [];
+    }
+
+    const memories: string[] = [];
+
+    for (const repoId of scopeRepos) {
+      const repoConfig = workspace.repos.find((r) => r.id === repoId);
+      if (!repoConfig) continue;
+
+      const repoPath = path.join(this.waterfellRoot, repoConfig.local_path);
+      const waterfellDir = path.join(repoPath, ".waterfell", "roles", roleId);
+      const indexPath = path.join(waterfellDir, "index.md");
+      const notesDir = path.join(waterfellDir, "notes");
+
+      try {
+        await fs.access(indexPath);
+        memories.push(
+          `- ${repoConfig.local_path}/.waterfell/roles/${roleId}/index.md`,
+        );
+      } catch {
+        // No index
+      }
+
+      try {
+        const noteFiles = await fs.readdir(notesDir);
+        for (const file of noteFiles) {
+          if (file.endsWith(".md")) {
+            memories.push(
+              `- ${repoConfig.local_path}/.waterfell/roles/${roleId}/notes/${file}`,
+            );
+          }
+        }
+      } catch {
+        // No notes
+      }
+    }
+
+    return memories;
+  }
+
+  private async loadPreviousDaySummary(
+    agent: AgentRecord,
+  ): Promise<string | null> {
+    if (agent.day === 1) {
+      return null;
+    }
+
+    const previousDay = agent.day - 1;
+    const summaryPath = path.join(
+      this.waterfellRoot,
+      agent.summaries_path,
+      `day-${String(previousDay).padStart(3, "0")}.md`,
+    );
+
+    try {
+      const content = await fs.readFile(summaryPath, "utf-8");
+      return content;
+    } catch {
+      return null;
+    }
+  }
+
+  private buildWorkspaceContext(
+    state: ProjectState,
+    _agent: AgentRecord,
+    workspace: WorkspaceConfig,
+  ): string {
+    const repoPaths: string[] = [];
+    for (const repoId of state.repo_ids) {
+      const repo = workspace.repos.find((r) => r.id === repoId);
+      if (repo) {
+        repoPaths.push(`- ${repo.id}: ${repo.local_path}`);
+      }
+    }
+
+    return `Workspace repos are cloned under: ${workspace.repos_root}
+Project branch exists locally in ALL repos: ${state.project_branch}
+Repo paths:
+${repoPaths.join("\n")}
+Repo-local notes live in: <repo>/.waterfell/
+Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
+  }
+
+  private formatPacket(
+    header: string,
+    imperatives: string,
+    roleCharter: string,
+    phaseContract: string,
+    globalMemories: string[],
+    repoMemories: string[],
+    taskBrief: string,
+    previousSummary: string | null,
+    workspaceContext: string,
+  ): string {
+    const sections: string[] = [];
+
+    sections.push(header);
+    sections.push("");
+
+    sections.push("[Big Boss Imperatives]");
+    sections.push(imperatives);
+    sections.push("");
+
+    sections.push("[Role Charter]");
+    sections.push(roleCharter);
+    sections.push("");
+
+    sections.push("[Phase Contract Snapshot]");
+    sections.push(phaseContract);
+    sections.push("");
+
+    if (globalMemories.length > 0) {
+      sections.push("[Global Role Memories]");
+      sections.push(globalMemories.join("\n"));
+      sections.push("");
+    }
+
+    if (repoMemories.length > 0) {
+      sections.push("[Repo-Local Role Memories]");
+      sections.push(repoMemories.join("\n"));
+      sections.push("");
+    }
+
+    sections.push("[Task Brief]");
+    sections.push(taskBrief);
+    sections.push("");
+
+    if (previousSummary) {
+      sections.push("[Previous Day Summary]");
+      sections.push(previousSummary);
+      sections.push("");
+    }
+
+    sections.push("[Workspace Context]");
+    sections.push(workspaceContext);
+    sections.push("");
+
+    sections.push("[How to Proceed]");
+    sections.push("1) Read the task brief and your notes.");
+    sections.push(
+      "2) If anything is unclear, ask the Manager or Big Boss using `ask`.",
+    );
+    sections.push("3) Work on the task using the available tools.");
+    sections.push("4) When done, call `mark_task_complete`.");
+    sections.push(
+      "5) If you need to end your day, call `end_the_day` with a resumable summary.",
+    );
+    sections.push("");
+
+    return sections.join("\n");
+  }
+}

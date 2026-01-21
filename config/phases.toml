@@ -1,0 +1,36 @@
+version = 1
+
+[[phase]]
+id = "requirements"
+order = 1
+display_name = "Requirements"
+
+[[phase]]
+id = "design"
+order = 2
+display_name = "Design"
+
+[[phase]]
+id = "architecture"
+order = 3
+display_name = "Architecture"
+
+[[phase]]
+id = "execution_planning"
+order = 4
+display_name = "Execution Planning"
+
+[[phase]]
+id = "implementation"
+order = 5
+display_name = "Implementation"
+
+[[phase]]
+id = "test_fix"
+order = 6
+display_name = "Test + Fix"
+
+[[phase]]
+id = "acceptance"
+order = 7
+display_name = "Acceptance"

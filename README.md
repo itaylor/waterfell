@@ -1,0 +1,113 @@
+# Waterfell
+
+Agent-orchestrated waterfall development system.
+
+## What is Waterfell?
+
+Waterfell is an orchestrator for AI agent teams that intentionally uses a waterfall-style development process. With AI agents operating at machine speed, the rigor and explicit decision-making of waterfall becomes an advantage rather than a liability.
+
+## Quick Start
+
+### 1. Install dependencies
+
+```bash
+npm install
+```
+
+### 2. Build
+
+```bash
+npm run build
+```
+
+### 3. Initialize workspace
+
+```bash
+node dist/index.js init
+```
+
+This creates:
+- `config/` - workspace configuration (repos, roles, phases, tool policies)
+- `imperatives/` - Big Boss global rules
+- `projects/` - where project state lives
+- `repos/` - where you clone your repositories
+- `roles/` - role charters and memories
+
+### 4. Configure your repos
+
+Edit `config/workspace.toml` to add your repositories, then clone them into `repos/`.
+
+### 5. Create a project
+
+```bash
+node dist/index.js create-project "My Project Name"
+```
+
+This runs the bootstrap sequence from the spec:
+- Creates project state and directory structure
+- Creates project branches in all repos
+- Instantiates the Manager agent
+- Creates the bootstrap task T-0000
+
+### 6. Generate runtime packet
+
+```bash
+node dist/index.js generate-packet <project-id> <agent-name>
+```
+
+This outputs the runtime packet (first prompt) for the agent.
+
+### 7. Check project status
+
+```bash
+node dist/index.js status <project-id>
+```
+
+## Architecture
+
+- **Orchestrator** (TypeScript) - Deterministic state machine that maintains canonical state
+- **State Manager** - Reads/writes `state.toml` and `events.jsonl`
+- **Runtime Packet Assembler** - Builds agent context prompts
+- **Project Creator** - Implements bootstrap sequence
+
+## Key Concepts
+
+- **Phases**: requirements → design → architecture → execution_planning → implementation → test_fix → acceptance
+- **Agents**: LLM contexts with roles (Manager, Architect, UI Engineer, etc.)
+- **Tasks**: Work units assigned to agents
+- **Runtime Packet**: The first prompt given to an agent, containing all context
+- **State**: All canonical state lives in `state.toml` (TOML for structure, Markdown for narrative)
+
+## Development
+
+```bash
+npm run dev    # Watch mode
+npm run build  # Build once
+```
+
+## Status
+
+✅ **Core orchestrator is functional!**
+
+Implemented:
+- ✅ Project creation and bootstrap sequence (A.11)
+- ✅ State management (state.toml + events.jsonl)
+- ✅ Runtime packet assembly
+- ✅ Phase and task state machines
+- ✅ Agent instantiation and lifecycle
+- ✅ Config system (workspace, roles, phases, tool policies)
+- ✅ CLI interface
+
+Working example:
+```bash
+./waterfell.sh init
+./waterfell.sh create-project "My Project"
+./waterfell.sh status <project-id>
+./waterfell.sh generate-packet <project-id> <agent-name>
+```
+
+Next steps:
+- Agent execution (LLM integration via Anthropic SDK)
+- MCP tool implementation (coordination tools + agent-mcp)
+- UI for Big Boss interaction
+- Tool gating based on role/phase policies

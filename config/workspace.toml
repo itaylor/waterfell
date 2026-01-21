@@ -1,0 +1,13 @@
+version = 1
+workspace_name = "My Workspace"
+repos_root = "repos"
+default_project_branch_prefix = "P-"
+default_base_branch = "main"
+
+[[repo]]
+id = "example"
+display_name = "Example Repo"
+url = "https://github.com/example/example.git"
+default_branch = "main"
+local_path = "repos/example"
+tags = []

@@ -1,0 +1,32 @@
+version = 1
+unique_names_across_roles = true
+
+[[role]]
+id = "manager"
+display_name = "Manager"
+names = ["Morgan", "Maya", "Miles"]
+
+[[role]]
+id = "architect"
+display_name = "Architect"
+names = ["Alice", "Arthur", "Aria"]
+
+[[role]]
+id = "ui_engineer"
+display_name = "UI Engineer"
+names = ["Uma", "Ulysses", "Unity"]
+
+[[role]]
+id = "backend_engineer"
+display_name = "Backend Engineer"
+names = ["Bailey", "Blake", "Brook"]
+
+[[role]]
+id = "qa_engineer"
+display_name = "QA Engineer"
+names = ["Quinn", "Quincy", "Quill"]
+
+[[role]]
+id = "devops_engineer"
+display_name = "DevOps Engineer"
+names = ["Oscar", "Olive", "Owen"]
