@@ -120,6 +120,9 @@ Key properties:
 * Knowledge can be amended forward
 * Iteration is allowed *within* phases (especially Implementation ↔ Test+Fix)
 * Phase completion is a **Manager decision**, not an automated checklist
+* Within a phase, there may be **multiple iterations** of task completion.  
+* The split between implementation and test+fix is about **focus** and outcomes, not about which code can be modified.  During both phases, tests can be written and code can be changed.  
+* In all phases, additional tasks can be added if the Manager deems it necessary to complete the goals.
 
 ---
 
@@ -140,13 +143,15 @@ Phase Contracts are **human-readable markdown**, but their existence and status 
 
 ## 5. Agent Model
 
+**Important:** Agents are not persistent entities or running processes. They are **runtime contexts** assembled by the orchestrator around LLM calls. Each agent session is a fresh LLM invocation with a carefully constructed runtime packet (prompt) that includes role-specific memories, project context, and task details. The goal is to develop specialist knowledge through curated memories, making each agent more effective than trying to cram everything into a single context window.
+
 ### 5.1 Agent Identity
 
-* Agents are identified by **human-readable names**, e.g. `Alice#1`
+* Agents are identified by **human-readable names** in the canonical format: `<Name>#<n>` where `n` is a positive integer (e.g. `Alice#1`, `Morgan#2`)
 * The name *is* the canonical identity within a project
 * No UUIDs are used anywhere
 * Names are guaranteed unique per project
-* “Day” (context window count) is a property, not part of the name
+* "Day" (context window count) is a property, not part of the name
 
 History is immutable; agents are never renamed retroactively.
 
@@ -160,6 +165,27 @@ History is immutable; agents are never renamed retroactively.
 * Agents may be retired but remain in history
 
 ---
+
+### 5.3 Agent “Day” Model
+
+A day represents one agent context window.
+
+A day ends when:
+
+The agent voluntarily calls end_the_day, or
+
+The orchestrator forces a wrap due to context limits
+
+On day end:
+
+The agent produces a resumable summary (markdown)
+
+The orchestrator increments the day counter
+
+The next runtime packet includes the summary
+
+---
+
 
 ## 6. Runtime Packet (Agent Context)
 
@@ -222,6 +248,21 @@ It is assembled by the orchestrator and contains, in order:
 10. **How to Proceed**
 
 * Explicit instruction to begin or ask questions
+
+## 6.2 Memory Selection Algorithm 
+
+Waterfell uses a deterministic, bounded memory inclusion strategy.
+
+3.1 Memory sources
+
+For any agent instantiation:
+Global role memory: `waterfell/roles/<role>/index.md`
+Repo-local role memory: `<repo>/.waterfell/roles/<role>/index.md`
+Previous day summary (if exists): from `projects/<project>/logs/agents/<agent>/summaries/day-*.md`
+
+3.2 Memory creation rules
+When an agent ends its day (for any reason), the following occurs.
+A new prompt is created and passed to an LLM that includes the entire context from the previous day, minus the initial prompt (the runtime packet).  The LLM is asked to summarize this with a goal of making a concise summary of the day's work that includes key learnings, challenges, and next steps, but omits things like tool calls, file text, thinking tokens, and other details that will not be relevant to future interactions.  This summary is then stored in `projects/<project>/agents/<agent>/summaries/day-*.md`.
 
 ---
 
@@ -508,6 +549,10 @@ deny = ["tool_id"]        # optional
 2. `(role, *)` fallback (optional)
 3. `default_allow`
 
+**Precedence:**
+* `deny` trumps `allow` (if a tool appears in both, it is denied)
+* Explicit policy overrides `default_allow`
+
 ---
 
 ## A.2 MCP Tool Specification
@@ -540,6 +585,32 @@ deny = ["tool_id"]        # optional
 | `mark_task_complete` | all               | agent claims completion       |
 | `instruct`           | Manager, Big Boss | imperative instruction        |
 | `end_the_day`        | all               | produce resumable summary     |
+| `git_commit`         | all (if enabled)  | create git commit             |
+
+**`ask` tool semantics:**
+
+When an agent calls `ask(to="AgentName", question="...")`:
+
+1. Orchestrator pauses the calling agent
+2. Orchestrator creates a runtime packet for the target agent containing:
+   * Current project and phase context
+   * The question being asked
+   * Identity of the asking agent
+   * Current task context (if relevant)
+3. Target agent (or Big Boss) processes the question and produces a reply
+4. Reply is returned to the calling agent via the MCP call return value
+5. Calling agent resumes with the answer
+
+**Big Boss responses:**
+
+When an agent asks the Big Boss:
+* Question appears in Big Boss UI
+* Big Boss types response in UI
+* Response is appended as a chat message to the asking agent's output stream
+* Response is passed to the asking agent's LLM context
+* Agent continues with the answer
+
+**Note:** Agents are not persistent entities; they are runtime contexts assembled by the orchestrator. The `ask` mechanism creates a temporary context for the target agent to answer the question.
 
 ---
 
@@ -602,8 +673,11 @@ No implicit transitions.
 
 * Task belongs to exactly one phase
 * Task assignee is exactly one agent
-* Dependencies must be acyclic
 * Orchestrator enforces transition legality only
+
+**Task dependencies:**
+
+Task briefs may reference other tasks as dependencies (documented in markdown), but the orchestrator does not enforce dependency tracking. The Manager is responsible for not starting dependent tasks until prerequisite tasks are completed.
 
 ---
 
@@ -664,8 +738,8 @@ No deletion.
 2. Resolve role + phase tool allowlist
 3. Load Big Boss imperatives
 4. Load phase contract markdown
-5. Load global role memory index + selected notes
-6. Load repo-local memory index + selected notes
+5. Load global role memories
+6. Load repo-local role memories
 7. Load task brief markdown
 8. Load previous-day summary (if any)
 9. Emit structured prompt in fixed section order
@@ -674,7 +748,7 @@ No deletion.
 
 * Deterministic ordering
 * No markdown parsing
-* Size bounded by memory selection rules
+* Size bounded by available context and memory hierarchy
 
 ---
 
@@ -692,6 +766,62 @@ repos/<repo_id>/.waterfell/
 ```
 
 TOML stores **references**, not structure.
+
+---
+
+### A.7.1 Canonical State Files (Flexible Schema)
+
+**`projects/<project_id>/state.toml`**
+
+This file holds the current canonical state of the project. Its schema is intentionally **not rigidly specified** and will evolve as implementation proceeds.
+
+Expected contents include (but are not limited to):
+* Project metadata (id, name, created_at, active status)
+* Current phase and phase history
+* Phase contract records (status, paths)
+* Agent records (name, role, status, day, scope)
+* Task records (id, title, phase, status, assignee, dependencies, paths)
+* Repo state (branches, base SHAs, last sync times)
+* Message/communication state (if needed)
+
+The orchestrator owns this file and is the only component that parses it.
+
+**`projects/<project_id>/events.jsonl`**
+
+This file provides an append-only audit trail of significant orchestrator actions.
+
+Each line is a JSON object representing one event. The exact schema will evolve during implementation, but events include types such as:
+* `project_created`
+* `workspace_prepared`
+* `agent_instantiated`
+* `task_created`
+* `task_assigned`
+* `task_state_changed`
+* `phase_contract_declared`
+* `phase_completed`
+
+Each event will include at minimum: `event_id`, `timestamp`, `type`, `actor`, and event-specific `data`.
+
+The orchestrator appends to this file; no other component writes to it.
+
+---
+
+### A.7.2 Local Git Workflow
+
+**Commit creation:**
+
+* Any agent may create git commits in their repo scope using the `git_commit` tool
+* Commits are created as needed based on what the Manager or Big Boss have instructed
+* Commit messages are not standardized by the system, but may be governed by Big Boss imperatives (e.g., "MUST reference task IDs in commit messages")
+* Orchestrator never auto-commits
+* All commits remain local to the project branch
+
+**Push policy:**
+
+* Pushes to remote repos require explicit Big Boss approval
+* Default behavior: all work stays local until Big Boss instructs otherwise
+
+---
 
 ---
 
@@ -753,7 +883,711 @@ TOML stores **references**, not structure.
 * New tools → add MCP + policy
 * No behavior inferred from markdown content
 
+
+
+# A.11 Manager Bootstrap Sequence
+
+## Preconditions (Workspace is installed)
+
+Before any project exists:
+
+1. **Workspace registry exists** (`config/workspace.toml`, `config/roles.toml`, `config/phases.toml`, and optional tool policy definition in code or TOML).
+2. Orchestrator has cloned all repos locally under `repos/`.
+3. Orchestrator can write to the Waterfell repo and the repos in the workspace.
+
+No agents exist yet.
+
 ---
+
+## Step 0 — Big Boss creates a project
+
+**Trigger:** Big Boss action in UI: “Create Project”
+
+**Big Boss provides (minimum):**
+
+* `project_name`
+* Optional seed description (free text)
+* Optional repo subset (defaults to all workspace repos)
+* Optional initial constraints or priorities (these may just be written into `project.md` seed)
+
+---
+
+## Step 1 — Orchestrator creates canonical project state
+
+**Orchestrator writes:**
+
+* `projects/<project_id>/state.toml` with:
+
+  * `project_id`, `project_name`, `created_at`
+  * `active = true` (and deactivates any currently active project)
+  * `current_phase = "requirements"`
+  * `phase_entered_at = now`
+  * `repo_ids = [...]`
+  * artifact path pointers:
+
+    * `big_boss_imperatives_path`
+    * `project_charter_path`
+    * `glossary_path`
+    * `risk_register_path`
+  * `events_path` + `next_event_id`
+
+**Orchestrator logs event:**
+
+* `project_created`
+
+---
+
+## Step 2 — Orchestrator prepares repo workspace for the project
+
+For each repo in `repo_ids`:
+
+1. Ensure repo exists at `repos/<repo_id>` and is a valid git repo.
+2. Determine base branch:
+
+   * `default_branch` from workspace config
+3. Record `base_sha` = HEAD of base branch at time of branching.
+4. Create local branch named `project_branch` (typically `P-<project_id>` or exactly `<project_id>` per config).
+5. Checkout the project branch locally.
+
+**Orchestrator updates `state.toml`:**
+
+* `project_branch`
+* `[[repo_state]]` entries (repo_id, base_branch, base_sha, checked_out_branch, last_sync_at)
+
+**Orchestrator logs event:**
+
+* `workspace_prepared`
+
+> Note: You’ve chosen to create project branches in *all* repos even if no code is changed, to support `.waterfell/` memory writes during planning. This step makes that possible.
+
+---
+
+## Step 3 — Orchestrator materializes the initial narrative placeholders (optional but helpful)
+
+Even though orchestrator doesn’t parse markdown, it’s useful to create the file scaffolding so the Manager has stable paths to write into.
+
+Orchestrator creates empty markdown files if missing:
+
+* `projects/<project_id>/project.md`
+* `projects/<project_id>/glossary.md`
+* `projects/<project_id>/risk_register.md`
+* `projects/<project_id>/phase/01-requirements/contract.md`
+* `projects/<project_id>/phase/01-requirements/summary.md` (may remain empty until completion)
+
+**Orchestrator logs event:**
+
+* `project_artifacts_initialized`
+
+---
+
+## Step 4 — Orchestrator instantiates the Manager agent
+
+**Allocation:**
+
+* Allocate name from Manager name pool: e.g. `Morgan#1`
+* Create agent record with:
+
+  * `role="manager"`
+  * `status="active"`
+  * `day=1`, `day_status="ok"`
+  * `scope_repos=[]` (project-wide)
+  * `current_task_id=""`
+  * log paths
+
+**Orchestrator updates `state.toml`:**
+
+* adds `[[agent]]` record for Manager
+
+**Orchestrator logs event:**
+
+* `agent_instantiated` (role=manager)
+
+---
+
+## Step 5 — Orchestrator creates Manager’s bootstrap task(s)
+
+To avoid circularity (“who writes the first contract?”), orchestrator creates an explicit initial task assigned to Manager.
+
+Create task in `state.toml`:
+
+* `T-0000` (or deterministic id)
+* title: “Bootstrap: draft charter + requirements phase contract”
+* phase: `requirements`
+* status: `active`
+* assignee: `Morgan#1`
+* scope_repos: `[]`
+* depends_on: `[]`
+* `brief_path = projects/<project_id>/tasks/T-0000/brief.md` (created as placeholder)
+* notes path placeholder as well
+
+Orchestrator creates placeholder markdown:
+
+* `projects/<project_id>/tasks/T-0000/brief.md`
+
+**Orchestrator logs event:**
+
+* `task_created`
+* `task_assigned`
+
+---
+
+## Step 6 — Orchestrator builds Manager’s runtime packet and starts the Manager session
+
+Orchestrator generates the runtime packet for `Morgan#1`:
+
+Includes:
+
+* Header: project, phase=requirements, agent=Manager, day=1, task=T-0000
+* Big Boss imperatives (from `imperatives/big_boss.md`)
+* Manager role charter + tool discipline
+* Phase contract snapshot: “not yet declared”
+* Global manager memories (from `roles/manager/...`)
+* Task brief pointer (and/or contents, but per your spec, runtime packet can include content of markdown artifacts for LLM context)
+* Workspace context (branches exist locally, no pushing)
+* How to proceed
+
+Then the orchestrator begins the Manager’s “Day 1” context.
+
+---
+
+## Step 7 — Manager produces the Requirements artifacts and declares the phase contract
+
+Now we are in agent land.
+
+**Manager responsibilities in Requirements bootstrap:**
+
+1. Draft/seed the Project Charter:
+
+   * writes to `projects/<project_id>/project.md`
+2. Draft Requirements phase contract:
+
+   * writes to `projects/<project_id>/phase/01-requirements/contract.md`
+3. Optionally seed:
+
+   * glossary
+   * risk register
+
+Then Manager calls the orchestrator action:
+
+* `declare_phase_contract(phase="requirements", contract_path=...)`
+
+**Orchestrator updates `state.toml`:**
+
+* `phase_contract[requirements].status="active"`
+* set `declared_by`, `declared_at`
+
+**Orchestrator logs event:**
+
+* `phase_contract_declared`
+
+---
+
+## Step 8 — Manager asks Big Boss any open questions
+
+If the contract or charter contains open questions, Manager uses:
+
+* `ask(to="BigBoss", question_path=...)`
+
+Orchestrator:
+
+* creates message record in TOML (canonical)
+* routes UI notification
+* does not block automatically (blocking is a Manager decision)
+
+---
+
+## Step 9 — Manager instantiates other agents for Requirements work
+
+Now that the contract exists and the initial project framing is present, Manager begins dispatch.
+
+Manager repeats:
+
+1. `instantiate_agent(role=..., scope_repos=...)`
+2. `assign_task(...)` to that agent
+
+**Critical:** Manager instantiates agents; orchestrator only prepares them.
+
+### Agent instantiation sequence
+
+When Manager requests an agent:
+
+**Orchestrator:**
+
+* allocates unique name from pool, e.g. `Alice#1` (Architect), `Oscar#1` (DevOps)
+* creates agent record in `state.toml`
+* generates that agent’s runtime packet (role+phase appropriate)
+* starts agent session
+
+**Orchestrator logs event:**
+
+* `agent_instantiated`
+
+---
+
+## Step 10 — Manager completes bootstrap task
+
+When charter + requirements contract exist and initial dispatch is underway:
+
+Manager:
+
+* updates `T-0000` notes/evidence markdown (optional)
+* calls `mark_task_complete(T-0000)`
+
+Orchestrator:
+
+* sets task state `active → done`
+
+Manager then reviews their own task (or Big Boss does) and:
+
+* marks `done → accepted`
+
+---
+
+## Summary of Responsibilities (clear ownership)
+
+### Orchestrator does (always deterministic)
+
+* project state creation and persistence
+* repo cloning + project branch creation
+* manager instantiation
+* runtime packet assembly
+* tool gating
+* logging + events
+* message routing / inboxing
+
+### Manager does (agent judgment)
+
+* writes initial narrative artifacts
+* declares phase contract
+* asks Big Boss questions
+* instantiates other agents
+* assigns tasks
+* decides phase completion
+
+
+## A.12 Examples 
+
+1. Runtime packets (Manager + UI Engineer)
+2. Task briefs (simple + cross-repo)
+3. Phase contracts (Requirements + Design-skipped + Test+Fix)
+
+They follow the spec: TOML stores paths; these are the **markdown contents** of the artifacts referenced by those paths, and the runtime packet is the **first prompt text** the orchestrator generates.
+
+---
+
+## 1) Runtime packet examples
+
+### 1.1 Manager runtime packet (Day 1, bootstrap)
+
+**(first prompt shown to `Morgan#1`, Manager)**
+
+```text
+Project: P-2026-001 — “Faster Search Results”
+Phase: requirements
+You are: Manager
+Agent: Morgan#1
+Day: 1
+Current Task: T-0000 — Project bootstrap (charter + phase contract)
+Scope: project-wide
+
+[Big Boss Imperatives]
+- MUST use React for all UI.
+- MUST use tabs, not spaces.
+- MUST use Jest for JS/TS tests.
+- MUST avoid adding new dependencies without asking the Big Boss.
+- MUST keep changes local-only (no pushing to remotes) unless explicitly instructed by the Big Boss.
+
+[Role Charter: Manager]
+You run the Waterfell process.
+- Own phase governance: ensure each phase has a Phase Contract and a clear completion summary.
+- Own dispatch: instantiate agents and assign tasks.
+- Own coordination: resolve disputes, request clarification, and route questions.
+- Escalate to Big Boss when policy/scope/tradeoffs require human judgment.
+Operating rules:
+- Prefer clarity over speed when writing contracts/briefs. Make ambiguity explicit.
+- Use `ask` early if the Big Boss’s intent is unclear.
+- Keep tasks small and well-scoped; one agent should have one active task at a time.
+
+[Tool Discipline]
+- You can ask other agents and the Big Boss for input.
+- You can create tasks and instruct agents, but do not “do the work” yourself unless necessary.
+- You may use repo exploration tools to understand scope, but delegate implementation.
+
+[Phase Contract Snapshot]
+No contract declared yet for this phase.
+Your first responsibility is to draft:
+- Project charter (projects/P-2026-001/project.md)
+- Requirements phase contract (projects/P-2026-001/phase/01-requirements/contract.md)
+
+[Global Role Memories: Manager]
+- roles/manager/index.md (present)
+- roles/manager/notes/process_basics.md
+- roles/manager/notes/writing_good_task_briefs.md
+
+[Task Brief]
+Task ID: T-0000
+Objective:
+- Produce initial project charter and requirements phase contract suitable for Big Boss review.
+Deliverables:
+- Draft charter markdown at: projects/P-2026-001/project.md
+- Draft Phase Contract at: projects/P-2026-001/phase/01-requirements/contract.md
+Definition of Done:
+- Charter clearly states goals, non-goals, constraints, and success metrics.
+- Contract states which downstream artifacts/phases are required vs likely waived.
+- Any ambiguous requirements are converted into explicit open questions to ask the Big Boss.
+
+[Previous Day Summary]
+(none)
+
+[Workspace Context]
+- Workspace repos are cloned under: repos/
+- Project branch exists locally in ALL repos: P-2026-001
+- Repo-local notes live in: <repo>/.waterfell/
+- Publication: do not push to remotes unless explicitly instructed by Big Boss.
+
+[How to Proceed]
+1) Draft the charter and requirements contract.
+2) If anything about scope is ambiguous, ask the Big Boss using `ask`.
+3) After drafting, assign tasks for the Requirements phase (research, repo exploration, etc.) as needed.
+```
+
+---
+
+### 1.2 UI Engineer runtime packet (Day 2, repo-scoped, with previous day)
+
+**(first prompt shown to `Uma#1`, UI Engineer, continuing work)**
+
+```text
+Project: P-2026-001 — “Faster Search Results”
+Phase: implementation
+You are: UI Engineer
+Agent: Uma#1
+Day: 2
+Current Task: T-0012 — Add loading skeleton for search results page
+Scope: repo: webapp
+
+[Big Boss Imperatives]
+- MUST use React for all UI.
+- MUST use tabs, not spaces.
+- MUST use Jest for JS/TS tests.
+- MUST avoid adding new dependencies without asking the Big Boss.
+- MUST keep changes local-only (no pushing to remotes) unless explicitly instructed by the Big Boss.
+
+[Role Charter: UI Engineer]
+You are a senior UI Engineer focused on user interaction and UI correctness.
+- Optimize for: correct behavior, consistency with existing UI patterns, maintainable components.
+- Coordinate: ask the Designer for UX intent and the Manager for scope clarification.
+- Keep changes scoped: avoid drive-by refactors unless required.
+Operating rules:
+- If you encounter unclear requirements, ask the Manager before guessing.
+- If you need API behavior clarified, ask the Backend Engineer or Architect via `ask`.
+
+[Tool Discipline]
+- Prefer `search_text` + `read_excerpt` before `read_file`.
+- Use `explore_code` to locate relevant components quickly.
+- Use `apply_patch` for edits; avoid manual editing outside the tool.
+- Run tests via `docker_shell` and log results in your notes.
+
+[Phase Contract Snapshot]
+Phase: Implementation
+Applicable objectives:
+- Implement planned tasks for UI changes
+- Record deviations discovered during implementation
+Waived objectives:
+- (none relevant)
+Open questions relevant to you:
+- None currently
+
+[Global Role Memories: UI Engineer]
+- roles/ui_engineer/index.md
+- roles/ui_engineer/notes/component_patterns.md
+- roles/ui_engineer/notes/testing_ui_with_jest.md
+
+[Repo-Local Role Memories: webapp]
+- repos/webapp/.waterfell/roles/ui_engineer/index.md
+- repos/webapp/.waterfell/roles/ui_engineer/notes/search_page_structure.md
+- repos/webapp/.waterfell/roles/ui_engineer/notes/ui_style_conventions.md
+
+[Task Brief]
+Task ID: T-0012
+Brief path: projects/P-2026-001/tasks/T-0012/brief.md
+Notes path: projects/P-2026-001/tasks/T-0012/notes.md
+
+[Previous Day Summary]
+Summary path: projects/P-2026-001/logs/agents/Uma#1/summaries/day-001.md
+Key points:
+- Located SearchResultsPage component at src/pages/SearchResultsPage.tsx
+- Skeleton should appear when query pending and no results yet
+- Created <SearchResultsSkeleton/> component in src/components/search/
+- Next steps: wire skeleton into state machine, add Jest test for loading state
+
+[Workspace Context]
+Repo path: repos/webapp
+Branch: P-2026-001
+Repo-local notes: repos/webapp/.waterfell/
+Publication: local-only by default; no pushing.
+
+[How to Proceed]
+1) Read the task brief and your notes.
+2) Implement remaining wiring + tests.
+3) If you change UI behavior beyond the brief, ask the Manager before proceeding.
+```
+
+---
+
+## 2) Task brief examples
+
+### 2.1 Simple UI task brief
+
+**Path:** `projects/P-2026-001/tasks/T-0012/brief.md`
+
+```markdown
+# Task Brief — T-0012: Add loading skeleton for search results page
+
+## Objective
+When a search query is submitted and results are still loading, show a visual loading skeleton instead of an empty page or spinner-only UI.
+
+## Non-goals
+- Do not redesign the search page.
+- Do not change backend API behavior.
+- Do not add new UI dependencies.
+
+## Deliverables
+- A reusable `SearchResultsSkeleton` component consistent with existing styling.
+- Skeleton shown only when:
+  - query is pending AND
+  - no results are currently displayed
+- Unit test(s) verifying skeleton visibility rules.
+
+## Constraints
+- React only.
+- Tabs not spaces.
+- Jest test framework.
+- Keep changes limited to `webapp` repo.
+
+## Definition of Done
+- Skeleton displays in the correct loading scenarios and does not display otherwise.
+- Jest tests pass for affected component(s).
+- Notes updated with what changed and where.
+
+## Pointers
+- Existing page: `src/pages/SearchResultsPage.tsx`
+- Search state hook: `src/hooks/useSearch.ts`
+- Existing skeleton patterns: `src/components/common/`
+```
+
+---
+
+### 2.2 Cross-repo task brief (UI + API contract alignment)
+
+**Path:** `projects/P-2026-001/tasks/T-0006/brief.md`
+
+```markdown
+# Task Brief — T-0006: Add `latencyMs` to search response and surface in UI debug panel
+
+## Objective
+Expose backend-measured search latency to support performance validation.
+
+## Non-goals
+- Do not change user-facing UI (only debug panel).
+- Do not change query behavior or ranking logic.
+- Do not add new dependencies.
+
+## Deliverables
+Backend (`api` repo):
+- Add optional field `latencyMs: number` to the search response payload.
+- Update relevant API tests.
+
+UI (`webapp` repo):
+- Display `latencyMs` in existing debug panel when present.
+- Add Jest unit test for debug panel rendering when latency present/absent.
+
+## Constraints
+- Backward compatible: UI must not break if field absent.
+- Local branches only; do not push without Big Boss approval.
+
+## Definition of Done
+- API returns `latencyMs` and tests pass.
+- UI displays `latencyMs` in debug panel and tests pass.
+- Task notes include exact files changed.
+
+## Dependencies
+- Depends on task T-0005: "Architecture decision D-0003 must be resolved first."
+
+Note: The Manager should not assign this task until T-0005 is accepted.
+
+## Pointers
+- API search handler: `src/search/handler.rs`
+- Response types: `src/api/types.rs`
+- UI debug panel: `src/components/debug/SearchDebugPanel.tsx`
+```
+
+---
+
+## 3) Phase contract examples
+
+### 3.1 Requirements phase contract (bootstrap example)
+
+**Path:** `projects/P-2026-001/phase/01-requirements/contract.md`
+
+```markdown
+# Phase Contract — Requirements (P-2026-001)
+
+## Phase Purpose
+Define the problem, scope boundaries, and success criteria for “Faster Search Results” so downstream phases can proceed with minimal ambiguity.
+
+## Applicable Objectives
+- [ ] Define goals, non-goals, constraints, and success metrics
+- [ ] Identify impacted repos and owners/roles needed
+- [ ] Determine which downstream phases/artifacts are required vs likely waived
+- [ ] Convert ambiguous areas into explicit open questions
+
+## Waived Objectives
+- None
+
+## Required Evidence
+- Updated project charter (`projects/P-2026-001/project.md`)
+- List of impacted repos in canonical state (TOML) and reflected in charter
+- At least one measurable success metric (e.g. p95 latency reduction target)
+
+## Expected Roles
+- Manager (required)
+- Architect (recommended)
+- DevOps (recommended)
+- Backend Engineer (recommended)
+- UI Engineer (optional, depending on UI impact)
+
+## Open Questions
+- What is the target latency improvement and on which metric? (Big Boss)
+- Are we allowed to add instrumentation fields to API responses? (Big Boss)
+- Is this change allowed to modify UI behavior, or must it be invisible? (Big Boss)
+
+## Risks & Assumptions
+- Risk: performance improvements may require architectural changes in caching/query pipeline.
+- Assumption: we can measure latency reliably in current infra.
+
+## Amendments
+- 2026-01-20: Initial draft (Morgan#1)
+```
+
+---
+
+### 3.2 Design phase contract (explicitly skipping user flows for perf-only change)
+
+**Path:** `projects/P-2026-001/phase/02-design/contract.md`
+
+```markdown
+# Phase Contract — Design (P-2026-001)
+
+## Phase Purpose
+Confirm whether any user-visible behavior changes are expected and define any required behavior-level contracts for debugging/observability.
+
+## Applicable Objectives
+- [ ] Identify whether user-visible behavior changes (UI/UX) are in scope
+- [ ] Specify behavior for any new debug/observability surfaces (if applicable)
+- [ ] Specify error semantics if API response fields change
+
+## Waived Objectives
+- User flows / interaction narratives — this project is performance-only with no UX changes
+- Glossary updates — no new user-facing terminology expected
+
+## Required Evidence
+- Written statement: “No user-visible UX changes” (in `projects/P-2026-001/phase/02-design/summary.md`)
+- If adding debug panel fields: brief behavior spec for debug panel output
+
+## Expected Roles
+- Manager
+- Designer (optional; only if a new debug surface is added)
+- Architect (for feasibility)
+
+## Open Questions
+- Is showing latency in a debug panel acceptable? (Big Boss)
+
+## Risks & Assumptions
+- Assumption: we can keep all behavior changes invisible except optional debug output.
+
+## Amendments
+- 2026-01-20: Initial draft (Morgan#1)
+```
+
+---
+
+### 3.3 Test + Fix phase contract (explicit permission to modify code)
+
+**Path:** `projects/P-2026-001/phase/06-test-fix/contract.md`
+
+```markdown
+# Phase Contract — Test + Fix (P-2026-001)
+
+## Phase Purpose
+Validate that the implemented changes meet acceptance criteria and correct defects discovered during testing.
+
+## Applicable Objectives
+- [ ] Run defined test suite(s) and record results
+- [ ] Perform integration validation (as defined in Execution Planning)
+- [ ] Fix defects uncovered by tests/integration checks
+- [ ] Document any known limitations and get Big Boss acceptance if needed
+
+## Waived Objectives
+- None
+
+## Required Evidence
+- Test summary recorded in `projects/P-2026-001/phase/06-test-fix/summary.md`
+- For each high-severity defect: task created + disposition recorded
+- Integration validation notes (paths referenced by tasks or summary)
+
+## Expected Roles
+- QA Engineer (required)
+- DevOps Engineer (required if integration environment involved)
+- UI/Backend Engineers (as needed for fixes)
+- Manager (required)
+
+## Open Questions
+- None
+
+## Risks & Assumptions
+- Risk: performance improvements may regress relevance; ensure baseline checks exist.
+- Assumption: integration environment access instructions exist and are current.
+
+## Amendments
+- 2026-01-22: Initial draft (Morgan#1)
+```
+
+---
+
+## 4) End-of-day summary example (bonus, since it’s often needed)
+
+**Path:** `projects/P-2026-001/logs/agents/Uma#1/summaries/day-001.md`
+
+```markdown
+# End of Day Summary
+
+## What I did
+- Found `SearchResultsPage` and the loading state logic in `useSearch`.
+- Implemented `SearchResultsSkeleton` component scaffold under `src/components/search/`.
+- Verified it visually using local dev run.
+
+## Current state
+- Branch: P-2026-001
+- Repos touched: webapp
+- Files modified:
+  - src/components/search/SearchResultsSkeleton.tsx (new)
+  - src/pages/SearchResultsPage.tsx (not yet wired)
+- Tests run + results:
+  - Not run yet
+
+## Decisions made
+- Skeleton should only show when loading AND results list is empty to avoid flicker.
+
+## Next steps
+1. Wire skeleton into `SearchResultsPage` rendering logic.
+2. Add Jest tests for skeleton visibility rules.
+3. Run unit tests and record results in notes.
+
+## Blockers / Questions
+- None
+```
+
 
 ## End of Technical Appendix
 
