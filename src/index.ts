@@ -29,15 +29,15 @@ async function main() {
         });
         console.log(`\nProject created: ${projectId}`);
         console.log(
-          `Next: Generate runtime packet for the Manager to begin work.`,
+          `Next: Generate agent context for the Manager to begin work.`,
         );
         break;
 
-      case "generate-packet":
+      case "generate-context":
         const loadProjectId = args[1];
         if (!loadProjectId) {
           console.error(
-            "Usage: waterfell generate-packet <project-id> <agent-name>",
+            "Usage: waterfell generate-context <project-id> <agent-name>",
           );
           process.exit(1);
         }
@@ -50,9 +50,9 @@ async function main() {
           agents.forEach((a) => console.log(`  - ${a.name} (${a.role})`));
           process.exit(0);
         }
-        const packet = await orchestrator.generateRuntimePacket(agentName);
-        console.log("\n--- RUNTIME PACKET ---\n");
-        console.log(packet);
+        const context = await orchestrator.generateAgentContext(agentName);
+        console.log("\n--- AGENT CONTEXT ---\n");
+        console.log(context);
         break;
 
       case "status":
@@ -85,7 +85,7 @@ Waterfell Orchestrator
 Commands:
   init                              Initialize workspace structure
   create-project <name> [desc]      Create a new project
-  generate-packet <project> <agent> Generate runtime packet for agent
+  generate-context <project> <agent> Generate agent context for agent
   status <project>                  Show project status
   help                              Show this help
         `);

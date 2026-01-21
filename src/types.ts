@@ -1,14 +1,20 @@
 // Core type definitions for Waterfell orchestrator
 
 // Phase states
-export type PhaseStatus = 'not_started' | 'active' | 'complete' | 'skipped';
+export type PhaseStatus = "not_started" | "active" | "complete" | "skipped";
 
 // Task states
-export type TaskStatus = 'queued' | 'active' | 'done' | 'accepted' | 'blocked' | 'rejected';
+export type TaskStatus =
+  | "queued"
+  | "active"
+  | "done"
+  | "accepted"
+  | "blocked"
+  | "rejected";
 
 // Agent statuses
-export type AgentStatus = 'active' | 'inactive';
-export type DayStatus = 'ok' | 'forced_wrap' | 'error';
+export type AgentStatus = "active" | "inactive";
+export type DayStatus = "ok" | "forced_wrap" | "error";
 
 // Workspace configuration (workspace.toml)
 export interface WorkspaceConfig {
@@ -162,25 +168,25 @@ export interface Event {
 }
 
 export type EventType =
-  | 'project_created'
-  | 'workspace_prepared'
-  | 'project_artifacts_initialized'
-  | 'agent_instantiated'
-  | 'agent_retired'
-  | 'task_created'
-  | 'task_assigned'
-  | 'task_state_changed'
-  | 'phase_contract_declared'
-  | 'phase_contract_amended'
-  | 'phase_completed'
-  | 'phase_skipped'
-  | 'day_ended'
-  | 'message_sent'
-  | 'message_replied';
+  | "project_created"
+  | "workspace_prepared"
+  | "project_artifacts_initialized"
+  | "agent_instantiated"
+  | "agent_retired"
+  | "task_created"
+  | "task_assigned"
+  | "task_state_changed"
+  | "phase_contract_declared"
+  | "phase_contract_amended"
+  | "phase_completed"
+  | "phase_skipped"
+  | "day_ended"
+  | "message_sent"
+  | "message_replied";
 
-// Runtime packet components
-export interface RuntimePacket {
-  header: RuntimeHeader;
+// Agent context components
+export interface AgentContext {
+  header: AgentContextHeader;
   big_boss_imperatives: string;
   role_charter: string;
   phase_contract_snapshot: string;
@@ -192,7 +198,7 @@ export interface RuntimePacket {
   how_to_proceed: string;
 }
 
-export interface RuntimeHeader {
+export interface AgentContextHeader {
   project_id: string;
   project_name: string;
   phase: string;

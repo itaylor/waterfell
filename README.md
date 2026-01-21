@@ -49,13 +49,13 @@ This runs the bootstrap sequence from the spec:
 - Instantiates the Manager agent
 - Creates the bootstrap task T-0000
 
-### 6. Generate runtime packet
+### 6. Generate agent context
 
 ```bash
-node dist/index.js generate-packet <project-id> <agent-name>
+node dist/index.js generate-context <project-id> <agent-name>
 ```
 
-This outputs the runtime packet (first prompt) for the agent.
+This outputs the agent context (system prompt) for the agent.
 
 ### 7. Check project status
 
@@ -67,7 +67,7 @@ node dist/index.js status <project-id>
 
 - **Orchestrator** (TypeScript) - Deterministic state machine that maintains canonical state
 - **State Manager** - Reads/writes `state.toml` and `events.jsonl`
-- **Runtime Packet Assembler** - Builds agent context prompts
+- **Agent Context Assembler** - Builds system prompts for agent sessions
 - **Project Creator** - Implements bootstrap sequence
 
 ## Key Concepts
@@ -75,7 +75,7 @@ node dist/index.js status <project-id>
 - **Phases**: requirements → design → architecture → execution_planning → implementation → test_fix → acceptance
 - **Agents**: LLM contexts with roles (Manager, Architect, UI Engineer, etc.)
 - **Tasks**: Work units assigned to agents
-- **Runtime Packet**: The first prompt given to an agent, containing all context
+- **Agent Context**: The system prompt given to an agent session, containing all context
 - **State**: All canonical state lives in `state.toml` (TOML for structure, Markdown for narrative)
 
 ## Development
@@ -92,7 +92,7 @@ npm run build  # Build once
 Implemented:
 - ✅ Project creation and bootstrap sequence (A.11)
 - ✅ State management (state.toml + events.jsonl)
-- ✅ Runtime packet assembly
+- ✅ Agent context assembly
 - ✅ Phase and task state machines
 - ✅ Agent instantiation and lifecycle
 - ✅ Config system (workspace, roles, phases, tool policies)
@@ -103,7 +103,7 @@ Working example:
 ./waterfell.sh init
 ./waterfell.sh create-project "My Project"
 ./waterfell.sh status <project-id>
-./waterfell.sh generate-packet <project-id> <agent-name>
+./waterfell.sh generate-context <project-id> <agent-name>
 ```
 
 Next steps:

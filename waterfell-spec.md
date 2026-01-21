@@ -68,7 +68,7 @@ It:
 
 * Maintains canonical project state
 * Enforces phase ordering
-* Prepares agent runtime contexts (“runtime packets”)
+* Prepares agent contexts (system prompts)
 * Gates tool access by role and phase
 * Records all state changes
 
@@ -143,7 +143,7 @@ Phase Contracts are **human-readable markdown**, but their existence and status 
 
 ## 5. Agent Model
 
-**Important:** Agents are not persistent entities or running processes. They are **runtime contexts** assembled by the orchestrator around LLM calls. Each agent session is a fresh LLM invocation with a carefully constructed runtime packet (prompt) that includes role-specific memories, project context, and task details. The goal is to develop specialist knowledge through curated memories, making each agent more effective than trying to cram everything into a single context window.
+**Important:** Agents are not persistent entities or running processes. They are **runtime contexts** assembled by the orchestrator around LLM calls. Each agent session is a fresh LLM invocation with a carefully constructed agent context (system prompt) that includes role-specific memories, project context, and task details. The goal is to develop specialist knowledge through curated memories, making each agent more effective than trying to cram everything into a single context window.
 
 ### 5.1 Agent Identity
 
@@ -160,7 +160,7 @@ History is immutable; agents are never renamed retroactively.
 ### 5.2 Agent Lifecycle
 
 * Manager instantiates agents
-* Orchestrator prepares the runtime packet
+* Orchestrator prepares the agent context
 * Agents work until they end the day or complete tasks
 * Agents may be retired but remain in history
 
@@ -182,14 +182,14 @@ The agent produces a resumable summary (markdown)
 
 The orchestrator increments the day counter
 
-The next runtime packet includes the summary
+The next agent context includes the summary
 
 ---
 
 
-## 6. Runtime Packet (Agent Context)
+## 6. Agent Context
 
-A **runtime packet** is the *first prompt* in a new agent context window.
+An **agent context** is the *system prompt* at the start of a new agent session.
 
 It is assembled by the orchestrator and contains, in order:
 
@@ -262,7 +262,7 @@ Previous day summary (if exists): from `projects/<project>/logs/agents/<agent>/s
 
 3.2 Memory creation rules
 When an agent ends its day (for any reason), the following occurs.
-A new prompt is created and passed to an LLM that includes the entire context from the previous day, minus the initial prompt (the runtime packet).  The LLM is asked to summarize this with a goal of making a concise summary of the day's work that includes key learnings, challenges, and next steps, but omits things like tool calls, file text, thinking tokens, and other details that will not be relevant to future interactions.  This summary is then stored in `projects/<project>/agents/<agent>/summaries/day-*.md`.
+A new prompt is created and passed to an LLM that includes the entire context from the previous day, minus the initial system prompt (the agent context).  The LLM is asked to summarize this with a goal of making a concise summary of the day's work that includes key learnings, challenges, and next steps, but omits things like tool calls, file text, thinking tokens, and other details that will not be relevant to future interactions.  This summary is then stored in `projects/<project>/agents/<agent>/summaries/day-*.md`.
 
 ---
 
@@ -592,7 +592,7 @@ deny = ["tool_id"]        # optional
 When an agent calls `ask(to="AgentName", question="...")`:
 
 1. Orchestrator pauses the calling agent
-2. Orchestrator creates a runtime packet for the target agent containing:
+2. Orchestrator creates an agent context for the target agent containing:
    * Current project and phase context
    * The question being asked
    * Identity of the asking agent
@@ -692,7 +692,7 @@ Orchestrator:
 * Allocates unique name
 * Assigns role
 * Sets `day = 1`
-* Prepares runtime packet
+* Prepares agent context
 * Records agent in `state.toml`
 
 ---
@@ -705,8 +705,8 @@ Effects:
 
 * Agent summary written to markdown
 * `day += 1`
-* New runtime packet generated
-* Previous runtime packet excluded from summary
+* New agent context generated
+* Previous agent context excluded from summary
 
 ---
 
@@ -722,7 +722,7 @@ No deletion.
 
 ---
 
-## A.6 Runtime Packet Assembly Algorithm
+## A.6 Agent Context Assembly Algorithm
 
 **Inputs**
 
@@ -1031,9 +1031,9 @@ Orchestrator creates placeholder markdown:
 
 ---
 
-## Step 6 — Orchestrator builds Manager’s runtime packet and starts the Manager session
+## Step 6 — Orchestrator builds Manager's agent context and starts the Manager session
 
-Orchestrator generates the runtime packet for `Morgan#1`:
+Orchestrator generates the agent context for `Morgan#1`:
 
 Includes:
 
@@ -1042,7 +1042,7 @@ Includes:
 * Manager role charter + tool discipline
 * Phase contract snapshot: “not yet declared”
 * Global manager memories (from `roles/manager/...`)
-* Task brief pointer (and/or contents, but per your spec, runtime packet can include content of markdown artifacts for LLM context)
+* Task brief pointer (and/or contents, but per your spec, agent context can include content of markdown artifacts for LLM context)
 * Workspace context (branches exist locally, no pushing)
 * How to proceed
 
@@ -1115,7 +1115,7 @@ When Manager requests an agent:
 
 * allocates unique name from pool, e.g. `Alice#1` (Architect), `Oscar#1` (DevOps)
 * creates agent record in `state.toml`
-* generates that agent’s runtime packet (role+phase appropriate)
+* generates that agent's agent context (role+phase appropriate)
 * starts agent session
 
 **Orchestrator logs event:**
@@ -1150,7 +1150,7 @@ Manager then reviews their own task (or Big Boss does) and:
 * project state creation and persistence
 * repo cloning + project branch creation
 * manager instantiation
-* runtime packet assembly
+* agent context assembly
 * tool gating
 * logging + events
 * message routing / inboxing
@@ -1167,17 +1167,17 @@ Manager then reviews their own task (or Big Boss does) and:
 
 ## A.12 Examples 
 
-1. Runtime packets (Manager + UI Engineer)
+1. Agent contexts (Manager + UI Engineer)
 2. Task briefs (simple + cross-repo)
 3. Phase contracts (Requirements + Design-skipped + Test+Fix)
 
-They follow the spec: TOML stores paths; these are the **markdown contents** of the artifacts referenced by those paths, and the runtime packet is the **first prompt text** the orchestrator generates.
+They follow the spec: TOML stores paths; these are the **markdown contents** of the artifacts referenced by those paths, and the agent context is the **system prompt text** the orchestrator generates.
 
 ---
 
-## 1) Runtime packet examples
+## 1) Agent context examples
 
-### 1.1 Manager runtime packet (Day 1, bootstrap)
+### 1.1 Manager agent context (Day 1, bootstrap)
 
 **(first prompt shown to `Morgan#1`, Manager)**
 
@@ -1253,7 +1253,7 @@ Definition of Done:
 
 ---
 
-### 1.2 UI Engineer runtime packet (Day 2, repo-scoped, with previous day)
+### 1.2 UI Engineer agent context (Day 2, repo-scoped, with previous day)
 
 **(first prompt shown to `Uma#1`, UI Engineer, continuing work)**
 

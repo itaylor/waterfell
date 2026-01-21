@@ -1,4 +1,4 @@
-// Runtime packet assembler - builds the first prompt for an agent context
+// Agent context assembler - builds the system prompt for an agent session
 
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -12,14 +12,14 @@ import {
   ToolPolicyConfig,
 } from "./types.js";
 
-export class RuntimePacketAssembler {
+export class AgentContextAssembler {
   private waterfellRoot: string;
 
   constructor(waterfellRoot: string) {
     this.waterfellRoot = waterfellRoot;
   }
 
-  async assemblePacket(
+  async assembleContext(
     state: ProjectState,
     agent: AgentRecord,
     workspace: WorkspaceConfig,
@@ -74,8 +74,8 @@ export class RuntimePacketAssembler {
       workspace,
     );
 
-    // 10. Assemble final packet
-    return this.formatPacket(
+    // 10. Assemble final context
+    return this.formatContext(
       header,
       imperatives,
       roleCharter,
@@ -286,7 +286,7 @@ Repo-local notes live in: <repo>/.waterfell/
 Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
   }
 
-  private formatPacket(
+  private formatContext(
     header: string,
     imperatives: string,
     roleCharter: string,

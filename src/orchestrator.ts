@@ -4,7 +4,7 @@ import * as path from "path";
 import { ConfigLoader } from "./config-loader.js";
 import { StateManager } from "./state-manager.js";
 import { ProjectCreator } from "./project-creator.js";
-import { RuntimePacketAssembler } from "./runtime-packet.js";
+import { AgentContextAssembler } from "./agent-context.js";
 import {
   CreateProjectRequest,
   ProjectState,
@@ -21,7 +21,7 @@ export class Orchestrator {
   private waterfellRoot: string;
   private configLoader: ConfigLoader;
   private projectCreator: ProjectCreator;
-  private runtimePacketAssembler: RuntimePacketAssembler;
+  private agentContextAssembler: AgentContextAssembler;
 
   // Cached configs
   private workspace: WorkspaceConfig | null = null;
@@ -36,7 +36,7 @@ export class Orchestrator {
     this.waterfellRoot = waterfellRoot;
     this.configLoader = new ConfigLoader(waterfellRoot);
     this.projectCreator = new ProjectCreator(waterfellRoot);
-    this.runtimePacketAssembler = new RuntimePacketAssembler(waterfellRoot);
+    this.agentContextAssembler = new AgentContextAssembler(waterfellRoot);
   }
 
   // Initialize orchestrator by loading configs
@@ -80,8 +80,8 @@ export class Orchestrator {
     return this.stateManager.getState();
   }
 
-  // Generate runtime packet for an agent
-  async generateRuntimePacket(agentName: string): Promise<string> {
+  // Generate agent context for an agent
+  async generateAgentContext(agentName: string): Promise<string> {
     if (
       !this.stateManager ||
       !this.workspace ||
@@ -98,7 +98,7 @@ export class Orchestrator {
       throw new Error(`Agent ${agentName} not found`);
     }
 
-    return await this.runtimePacketAssembler.assemblePacket(
+    return await this.agentContextAssembler.assembleContext(
       state,
       agent,
       this.workspace,
