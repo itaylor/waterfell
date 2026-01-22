@@ -144,6 +144,76 @@ async function main() {
         });
         break;
 
+      case "inbox":
+        const inboxProjectId = args[1];
+        if (!inboxProjectId) {
+          console.error("Usage: waterfell inbox <project-id>");
+          process.exit(1);
+        }
+        await orchestrator.initialize();
+        await orchestrator.loadProject(inboxProjectId);
+        const inboxState = orchestrator.getProjectState();
+        const pendingAsks = (inboxState.messages || []).filter(
+          (m) => m.to === "BigBoss" && m.status === "pending",
+        );
+
+        if (pendingAsks.length === 0) {
+          console.log("\nNo pending questions for Big Boss.");
+        } else {
+          console.log(
+            `\nPending questions for Big Boss (${pendingAsks.length}):\n`,
+          );
+          for (const ask of pendingAsks) {
+            const messagePath = path.join(waterfellRoot, ask.message_path);
+            const content = await fs.readFile(messagePath, "utf-8");
+            console.log(`--- ${ask.id} from ${ask.from} ---`);
+            console.log(content);
+            console.log();
+          }
+          console.log(
+            `\nTo reply: waterfell reply <project-id> <message-id> "Your answer"`,
+          );
+        }
+        break;
+
+      case "reply":
+        const replyProjectId = args[1];
+        const replyMessageId = args[2];
+        const replyMessage = args[3];
+
+        if (!replyProjectId || !replyMessageId || !replyMessage) {
+          console.error(
+            "Usage: waterfell reply <project-id> <message-id> <message>",
+          );
+          process.exit(1);
+        }
+
+        await orchestrator.initialize();
+        await orchestrator.loadProject(replyProjectId);
+
+        // Get the original message to know who to reply to
+        const replyState = orchestrator.getProjectState();
+        const originalAsk = (replyState.messages || []).find(
+          (m) => m.id === replyMessageId,
+        );
+
+        if (!originalAsk) {
+          console.error(`Message ${replyMessageId} not found`);
+          process.exit(1);
+        }
+
+        // Send reply with correct recipient
+        const sentMessageId = await orchestrator.tell(
+          "BigBoss",
+          originalAsk.from,
+          replyMessage,
+          replyMessageId,
+        );
+
+        console.log(`\nReply sent to ${originalAsk.from} (${sentMessageId})`);
+        console.log(`Agent should now be unblocked and can continue working.`);
+        break;
+
       case "help":
       default:
         console.log(`
@@ -156,6 +226,8 @@ Commands:
   generate-context <project> <agent>      Generate agent context for agent
   run-agent <project> <agent> [msg]       Run an agent session
   status <project>                        Show project status
+  inbox <project>                         Show pending asks for Big Boss
+  reply <project> <message-id> <message>  Reply to an ask
   help                                    Show this help
         `);
         break;
