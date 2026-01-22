@@ -6,6 +6,7 @@ import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import * as path from "path";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
+import { filterTools } from "./tool-filter.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -20,6 +21,7 @@ export interface AgentSession {
   agentContext: string;
   initialMessage?: string;
   coordinationTools?: Record<string, any>;
+  allowedTools?: string[];
 }
 
 export class AgentRunner {
@@ -77,9 +79,14 @@ export class AgentRunner {
       // Get file operation tools from MCP client
       const mcpTools = this.mcpClient ? await this.mcpClient.tools() : {};
 
-      // Merge with coordination tools
+      // Filter MCP tools if allowed tools list provided
+      const filteredMcpTools = session.allowedTools
+        ? filterTools(mcpTools, session.allowedTools)
+        : mcpTools;
+
+      // Merge with coordination tools (already filtered by server)
       const allTools = {
-        ...mcpTools,
+        ...filteredMcpTools,
         ...(session.coordinationTools || {}),
       };
 
@@ -114,9 +121,14 @@ export class AgentRunner {
     // Get file operation tools from MCP client
     const mcpTools = this.mcpClient ? await this.mcpClient.tools() : {};
 
-    // Merge with coordination tools
+    // Filter MCP tools if allowed tools list provided
+    const filteredMcpTools = session.allowedTools
+      ? filterTools(mcpTools, session.allowedTools)
+      : mcpTools;
+
+    // Merge with coordination tools (already filtered by server)
     const allTools = {
-      ...mcpTools,
+      ...filteredMcpTools,
       ...(session.coordinationTools || {}),
     };
 

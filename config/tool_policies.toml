@@ -1,12 +1,42 @@
 version = 1
-default_allow = ["list_dir", "read_file", "search_text"]
 
+# Default tools available to all agents in all phases
+default_allow = [
+  # File operations (read)
+  "list_dir",
+  "read_file",
+  "read_excerpt",
+  "read_file_info",
+  "search_text",
+  "explore_code",
+
+  # File operations (write)
+  "create_file",
+  "apply_patch",
+  "create_directory",
+  "delete_file",
+
+  # Execution
+  "docker_shell",
+
+  # Communication
+  "ask",
+  "tell",
+  "teammates",
+
+  # Task management
+  "mark_task_complete",
+  "end_the_day"
+]
+
+# Manager-specific tools
 [[policy]]
 role = "manager"
 phase = "*"
-allow = ["teammates", "ask", "assign_task", "instruct", "mark_task_complete", "end_the_day"]
+allow = ["assign_task"]
 
-[[policy]]
-role = "*"
-phase = "*"
-allow = ["ask", "mark_task_complete", "end_the_day"]
+# Git operations (optional, can be gated per phase if needed)
+# [[policy]]
+# role = "*"
+# phase = "implementation"
+# allow = ["git_commit"]

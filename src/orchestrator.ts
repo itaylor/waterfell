@@ -703,4 +703,9 @@ export class Orchestrator {
 
     return tasks;
   }
+
+  // Get tool policy config
+  getToolPolicy(): ToolPolicyConfig | null {
+    return this.toolPolicy;
+  }
 }

@@ -6,6 +6,7 @@ import cors from "cors";
 import { Orchestrator } from "./orchestrator.js";
 import { AgentRunner } from "./agent-runner.js";
 import { createCoordinationTools } from "./coordination-tools.js";
+import { filterToolsByPolicy } from "./tool-filter.js";
 
 export interface ServerConfig {
   port: number;
@@ -61,6 +62,14 @@ export class WaterfellServer {
 
       await this.orchestrator.loadProject(projectId as string);
 
+      // Get agent and state to determine role and phase
+      const state = this.orchestrator.getProjectState();
+      const agent = state.agents.find((a) => a.name === agentName);
+      if (!agent) {
+        res.status(404).json({ error: `Agent ${agentName} not found` });
+        return;
+      }
+
       // Generate agent context
       const agentContext = await this.orchestrator.generateAgentContext(
         agentName as string,
@@ -73,12 +82,35 @@ export class WaterfellServer {
         agentName: agentName as string,
       });
 
-      // Run agent session
+      // Get tool policy config
+      const toolPolicy = this.orchestrator.getToolPolicy();
+      if (!toolPolicy) {
+        res.status(500).json({ error: "Tool policy not loaded" });
+        return;
+      }
+
+      // Get allowed tools for this role/phase
+      const { getAllowedTools } = await import("./tool-filter.js");
+      const allowedToolNames = getAllowedTools({
+        role: agent.role,
+        phase: state.current_phase,
+        toolPolicy,
+      });
+
+      // Filter coordination tools by policy
+      const filteredCoordinationTools = filterToolsByPolicy(coordinationTools, {
+        role: agent.role,
+        phase: state.current_phase,
+        toolPolicy,
+      });
+
+      // Run agent session with filtered tools
       const output = await this.agentRunner.runAgent({
         agentName: agentName as string,
         agentContext,
         initialMessage: message || "Begin working on your assigned task.",
-        coordinationTools,
+        coordinationTools: filteredCoordinationTools,
+        allowedTools: allowedToolNames,
       });
 
       res.json({
