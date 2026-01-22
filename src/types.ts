@@ -126,6 +126,7 @@ export interface AgentRecord {
   day_status: DayStatus;
   scope_repos: string[];
   current_task_id: string;
+  waiting_for_message_id: string;
   instantiated_at: string;
   instantiated_by: string;
   log_path: string;
@@ -152,10 +153,11 @@ export interface MessageRecord {
   id: string;
   from: string;
   to: string;
-  question_path: string;
-  response_path?: string;
+  type: "ask" | "tell";
+  message_path: string;
   created_at: string;
-  responded_at?: string;
+  status: "pending" | "answered" | "delivered";
+  in_reply_to?: string;
 }
 
 // Event log (events.jsonl)

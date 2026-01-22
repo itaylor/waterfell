@@ -1,6 +1,7 @@
 // Core orchestrator - the deterministic state machine at the heart of Waterfell
 
 import * as path from "path";
+import * as fs from "fs/promises";
 import { ConfigLoader } from "./config-loader.js";
 import { StateManager } from "./state-manager.js";
 import { ProjectCreator } from "./project-creator.js";
@@ -139,6 +140,7 @@ export class Orchestrator {
       day_status: "ok",
       scope_repos: scopeRepos,
       current_task_id: "",
+      waiting_for_message_id: "",
       instantiated_at: now,
       instantiated_by: requestedBy,
       log_path: `projects/${state.project_id}/logs/agents/${agentName}`,
@@ -479,6 +481,161 @@ export class Orchestrator {
     console.log(`Agent ${agentName} retired by ${actor}`);
   }
 
+  // Ask another agent or Big Boss
+  async ask(fromAgent: string, to: string, question: string): Promise<string> {
+    if (!this.stateManager) {
+      throw new Error("No project loaded");
+    }
+
+    const state = this.stateManager.getState();
+
+    // Verify from agent exists
+    const agent = state.agents.find((a) => a.name === fromAgent);
+    if (!agent) {
+      throw new Error(`Agent ${fromAgent} not found`);
+    }
+
+    // Generate message ID
+    const messageId = this.generateMessageId(state);
+    const now = new Date().toISOString();
+
+    // Create message record
+    await this.stateManager.updateState((s) => {
+      if (!s.messages) {
+        s.messages = [];
+      }
+
+      s.messages.push({
+        id: messageId,
+        from: fromAgent,
+        to,
+        type: "ask",
+        message_path: `projects/${s.project_id}/messages/${messageId}.md`,
+        created_at: now,
+        status: "pending",
+      });
+
+      // Set agent to waiting
+      const waitingAgent = s.agents.find((a) => a.name === fromAgent);
+      if (waitingAgent) {
+        waitingAgent.waiting_for_message_id = messageId;
+      }
+    });
+
+    // Write message content to file
+    const messagePath = path.join(
+      this.waterfellRoot,
+      "projects",
+      state.project_id,
+      "messages",
+      `${messageId}.md`,
+    );
+    await fs.mkdir(path.dirname(messagePath), { recursive: true });
+    await fs.writeFile(
+      messagePath,
+      `# Message ${messageId}\n\nFrom: ${fromAgent}\nTo: ${to}\nType: ask\n\n${question}\n`,
+    );
+
+    await this.stateManager.logEvent("message_sent", fromAgent, {
+      message_id: messageId,
+      to,
+      type: "ask",
+    });
+
+    console.log(`Ask sent from ${fromAgent} to ${to}: ${messageId}`);
+    return messageId;
+  }
+
+  // Tell another agent or Big Boss
+  async tell(
+    fromAgent: string,
+    to: string,
+    message: string,
+    inReplyTo?: string,
+  ): Promise<string> {
+    if (!this.stateManager) {
+      throw new Error("No project loaded");
+    }
+
+    const state = this.stateManager.getState();
+
+    // Verify from agent exists (or is BigBoss)
+    if (fromAgent !== "BigBoss") {
+      const agent = state.agents.find((a) => a.name === fromAgent);
+      if (!agent) {
+        throw new Error(`Agent ${fromAgent} not found`);
+      }
+    }
+
+    // Generate message ID
+    const messageId = this.generateMessageId(state);
+    const now = new Date().toISOString();
+
+    // Create message record
+    await this.stateManager.updateState((s) => {
+      if (!s.messages) {
+        s.messages = [];
+      }
+
+      s.messages.push({
+        id: messageId,
+        from: fromAgent,
+        to,
+        type: "tell",
+        message_path: `projects/${s.project_id}/messages/${messageId}.md`,
+        created_at: now,
+        status: "delivered",
+        in_reply_to: inReplyTo,
+      });
+
+      // If this is a reply to an ask, mark that ask as answered
+      if (inReplyTo) {
+        const originalAsk = s.messages?.find((m) => m.id === inReplyTo);
+        if (originalAsk && originalAsk.type === "ask") {
+          originalAsk.status = "answered";
+        }
+
+        // Clear waiting status on the agent who asked
+        const waitingAgent = s.agents.find(
+          (a) => a.waiting_for_message_id === inReplyTo,
+        );
+        if (waitingAgent) {
+          waitingAgent.waiting_for_message_id = "";
+        }
+      }
+    });
+
+    // Write message content to file
+    const messagePath = path.join(
+      this.waterfellRoot,
+      "projects",
+      state.project_id,
+      "messages",
+      `${messageId}.md`,
+    );
+    await fs.mkdir(path.dirname(messagePath), { recursive: true });
+    await fs.writeFile(
+      messagePath,
+      `# Message ${messageId}\n\nFrom: ${fromAgent}\nTo: ${to}\nType: tell${inReplyTo ? `\nIn reply to: ${inReplyTo}` : ""}\n\n${message}\n`,
+    );
+
+    await this.stateManager.logEvent(
+      inReplyTo ? "message_replied" : "message_sent",
+      fromAgent,
+      {
+        message_id: messageId,
+        to,
+        type: "tell",
+        in_reply_to: inReplyTo,
+      },
+    );
+
+    console.log(
+      `Tell sent from ${fromAgent} to ${to}: ${messageId}${inReplyTo ? ` (reply to ${inReplyTo})` : ""}`,
+    );
+    return messageId;
+  }
+
   // Helper: allocate unique agent name
   private allocateName(
     role: { id: string; names: string[] },
@@ -511,6 +668,13 @@ export class Orchestrator {
     const existingTasks = state.tasks.length;
     const nextNum = existingTasks;
     return `T-${String(nextNum).padStart(4, "0")}`;
+  }
+
+  // Helper: generate message ID
+  private generateMessageId(state: ProjectState): string {
+    const existingMessages = state.messages?.length || 0;
+    const nextNum = existingMessages;
+    return `M-${String(nextNum).padStart(4, "0")}`;
   }
 
   // Get list of active agents

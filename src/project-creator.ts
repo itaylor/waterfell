@@ -269,6 +269,7 @@ export class ProjectCreator {
       day_status: "ok",
       scope_repos: [],
       current_task_id: "",
+      waiting_for_message_id: "",
       instantiated_at: now,
       instantiated_by: "Orchestrator",
       log_path: `projects/${state.project_id}/logs/agents/${managerName}`,

@@ -19,6 +19,7 @@ export interface AgentSession {
   agentName: string;
   agentContext: string;
   initialMessage?: string;
+  coordinationTools?: Record<string, any>;
 }
 
 export class AgentRunner {
@@ -73,14 +74,20 @@ export class AgentRunner {
       session.initialMessage || "Begin working on your assigned task.";
 
     try {
-      // Get tools from MCP client
-      const tools = this.mcpClient ? await this.mcpClient.tools() : undefined;
+      // Get file operation tools from MCP client
+      const mcpTools = this.mcpClient ? await this.mcpClient.tools() : {};
+
+      // Merge with coordination tools
+      const allTools = {
+        ...mcpTools,
+        ...(session.coordinationTools || {}),
+      };
 
       const result = await generateText({
         model: ollama(this.config.model!),
         system: session.agentContext,
         prompt: initialMessage,
-        tools,
+        tools: allTools,
       });
 
       console.log(`Agent session completed: ${session.agentName}`);
@@ -104,8 +111,14 @@ export class AgentRunner {
       content: string;
     }> = [];
 
-    // Get tools from MCP client
-    const tools = this.mcpClient ? await this.mcpClient.tools() : undefined;
+    // Get file operation tools from MCP client
+    const mcpTools = this.mcpClient ? await this.mcpClient.tools() : {};
+
+    // Merge with coordination tools
+    const allTools = {
+      ...mcpTools,
+      ...(session.coordinationTools || {}),
+    };
 
     for (const message of messages) {
       console.log(`\nUser: ${message}`);
@@ -120,7 +133,7 @@ export class AgentRunner {
           model: ollama(this.config.model!),
           system: session.agentContext,
           messages: conversationHistory,
-          tools,
+          tools: allTools,
         });
 
         console.log(`Result:`, JSON.stringify(result, null, 2));

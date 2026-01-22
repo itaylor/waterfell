@@ -2,6 +2,7 @@
 
 import { Orchestrator } from "./orchestrator.js";
 import { AgentRunner } from "./agent-runner.js";
+import { WaterfellServer } from "./server.js";
 
 import * as path from "path";
 import * as fs from "fs/promises";
@@ -17,6 +18,23 @@ async function main() {
 
   try {
     switch (command) {
+      case "start-server":
+        const port = parseInt(args[1] || "3000");
+        const server = new WaterfellServer({
+          port,
+          waterfellRoot,
+        });
+        await server.start();
+        console.log("\nPress Ctrl+C to stop the server");
+
+        // Handle graceful shutdown
+        process.on("SIGINT", async () => {
+          console.log("\nShutting down...");
+          await server.stop();
+          process.exit(0);
+        });
+        break;
+
       case "init":
         await initWorkspace(waterfellRoot);
         break;
@@ -121,10 +139,11 @@ async function main() {
 Waterfell Orchestrator
 
 Commands:
+  start-server [port]                     Start HTTP server (default port: 3000)
   init                                    Initialize workspace structure
   create-project <name> [desc]            Create a new project
   generate-context <project> <agent>      Generate agent context for agent
-  run-agent <project> <agent> [msg]  Run an agent session
+  run-agent <project> <agent> [msg]       Run an agent session
   status <project>                        Show project status
   help                                    Show this help
         `);
