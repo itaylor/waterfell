@@ -581,9 +581,9 @@ deny = ["tool_id"]        # optional
 | -------------------- | ----------------- | ----------------------------- |
 | `teammates`          | all               | returns active roster         |
 | `ask`                | all               | ask another agent or Big Boss |
+| `tell`               | all               | send message (reply or unsolicited) |
 | `assign_task`        | Manager, Big Boss | creates task                  |
 | `mark_task_complete` | all               | agent claims completion       |
-| `instruct`           | Manager, Big Boss | imperative instruction        |
 | `end_the_day`        | all               | produce resumable summary     |
 | `git_commit`         | all (if enabled)  | create git commit             |
 
@@ -591,26 +591,80 @@ deny = ["tool_id"]        # optional
 
 When an agent calls `ask(to="AgentName", question="...")`:
 
-1. Orchestrator pauses the calling agent
-2. Orchestrator creates an agent context for the target agent containing:
-   * Current project and phase context
-   * The question being asked
-   * Identity of the asking agent
-   * Current task context (if relevant)
-3. Target agent (or Big Boss) processes the question and produces a reply
-4. Reply is returned to the calling agent via the MCP call return value
-5. Calling agent resumes with the answer
+1. Orchestrator creates a message record in `state.toml` with:
+   * `type="ask"`
+   * `status="pending"`
+   * `message_path` pointing to message markdown file
+2. Orchestrator sets calling agent's `waiting_for_message_id` to the new message ID
+3. Agent session **ends** - agent is blocked until answer arrives
+4. While waiting, any incoming asks/tells to the waiting agent accumulate but are not delivered
+5. When target agent (or Big Boss) sends a `tell` with `in_reply_to=<message_id>`, the ask status changes to `"answered"`
+6. Orchestrator clears `waiting_for_message_id` on the calling agent
+7. Next time calling agent runs, their context includes:
+   * Original conversation history
+   * Their ask and the answer
+   * Any other messages that arrived while waiting (in order)
+8. Agent continues working and can respond to any asks they received
 
-**Big Boss responses:**
+**`tell` tool semantics:**
 
-When an agent asks the Big Boss:
-* Question appears in Big Boss UI
-* Big Boss types response in UI
-* Response is appended as a chat message to the asking agent's output stream
-* Response is passed to the asking agent's LLM context
-* Agent continues with the answer
+When an agent calls `tell(to="AgentName", message="...", in_reply_to="M-0001")`:
 
-**Note:** Agents are not persistent entities; they are runtime contexts assembled by the orchestrator. The `ask` mechanism creates a temporary context for the target agent to answer the question.
+1. Orchestrator creates a message record with:
+   * `type="tell"`
+   * `status="delivered"`
+   * `in_reply_to` field set if this is replying to an ask
+   * `message_path` pointing to message markdown file
+2. If `in_reply_to` references an ask, that ask's status changes to `"answered"`
+3. If target agent is waiting for this message, their `waiting_for_message_id` is cleared
+4. If target agent has an active session, message is injected as next user message
+5. If target agent has no active session, message queues for their next session start
+
+**Big Boss interaction:**
+
+When an agent asks Big Boss:
+* Ask appears in Big Boss web UI
+* Big Boss reviews and types response in UI
+* Big Boss response is sent via `tell` back to the asking agent
+* Agent's session resumes with the answer
+
+When Big Boss asks an agent:
+* Works identically to agent-to-agent asks
+* Agent receives message in their context and uses `tell` to respond
+
+**Message state structure:**
+
+Messages are tracked in `state.toml`:
+
+```toml
+[[messages]]
+id = "M-0001"
+from = "Morgan#1"
+to = "BigBoss"
+type = "ask"  # or "tell"
+message_path = "projects/<project_id>/messages/M-0001.md"
+created_at = "2026-01-20T10:00:00Z"
+status = "pending"  # "pending" | "answered" for asks, "delivered" for tells
+in_reply_to = ""    # message ID if replying to an ask
+```
+
+Agent records include:
+
+```toml
+[[agents]]
+name = "Bailey#1"
+role = "backend_engineer"
+status = "active"
+waiting_for_message_id = ""  # set to message ID when blocked on ask
+# ... other fields
+```
+
+**Usage guidance:**
+
+* Use `ask` when you need information to proceed with your work
+* Use `tell` to reply to asks or share important updates
+* Avoid excessive unsolicited tells - respect others' focus
+* Role charters provide specific guidance on communication patterns
 
 ---
 
@@ -779,10 +833,10 @@ Expected contents include (but are not limited to):
 * Project metadata (id, name, created_at, active status)
 * Current phase and phase history
 * Phase contract records (status, paths)
-* Agent records (name, role, status, day, scope)
+* Agent records (name, role, status, day, scope, waiting_for_message_id)
 * Task records (id, title, phase, status, assignee, dependencies, paths)
 * Repo state (branches, base SHAs, last sync times)
-* Message/communication state (if needed)
+* Message/communication state (messages with ask/tell tracking)
 
 The orchestrator owns this file and is the only component that parses it.
 
