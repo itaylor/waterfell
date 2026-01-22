@@ -87,7 +87,7 @@ npm run build  # Build once
 
 ## Status
 
-✅ **Core orchestrator is functional!**
+✅ **Core orchestrator + LLM integration working!**
 
 Implemented:
 - ✅ Project creation and bootstrap sequence (A.11)
@@ -97,6 +97,8 @@ Implemented:
 - ✅ Agent instantiation and lifecycle
 - ✅ Config system (workspace, roles, phases, tool policies)
 - ✅ CLI interface
+- ✅ LLM integration (OpenAI SDK with Ollama support)
+- ✅ Agent execution with full context awareness
 
 Working example:
 ```bash
@@ -104,10 +106,17 @@ Working example:
 ./waterfell.sh create-project "My Project"
 ./waterfell.sh status <project-id>
 ./waterfell.sh generate-context <project-id> <agent-name>
+./waterfell.sh run-agent <project-id> <agent-name> "Your message"
 ```
 
+Configuration (environment variables):
+- `OPENAI_API_KEY` - API key (default: "ollama" for local)
+- `OPENAI_BASE_URL` - Base URL (default: "http://127.0.0.1:11434/v1")
+- `OPENAI_MODEL` - Model name (default: "gpt-oss:20b-128k")
+
 Next steps:
-- Agent execution (LLM integration via Anthropic SDK)
-- MCP tool implementation (coordination tools + agent-mcp)
+- MCP tool integration (coordination tools + agent-mcp)
+- Tool calling support for agent actions
+- Multi-turn agent conversations
 - UI for Big Boss interaction
 - Tool gating based on role/phase policies

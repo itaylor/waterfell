@@ -1,6 +1,7 @@
 // Main entry point and CLI for Waterfell orchestrator
 
 import { Orchestrator } from "./orchestrator.js";
+import { AgentRunner } from "./agent-runner.js";
 
 import * as path from "path";
 import * as fs from "fs/promises";
@@ -55,6 +56,43 @@ async function main() {
         console.log(context);
         break;
 
+      case "run-agent":
+        const runProjectId = args[1];
+        const runAgentName = args[2];
+        if (!runProjectId || !runAgentName) {
+          console.error(
+            "Usage: waterfell run-agent <project-id> <agent-name> [message]",
+          );
+          process.exit(1);
+        }
+        await orchestrator.initialize();
+        await orchestrator.loadProject(runProjectId);
+        const agentContext =
+          await orchestrator.generateAgentContext(runAgentName);
+
+        const runner = new AgentRunner();
+        await runner.initialize();
+
+        try {
+          const initialMessage =
+            args[3] || "Begin working on your assigned task.";
+
+          console.log(`\nRunning agent: ${runAgentName}`);
+          console.log(`Initial message: ${initialMessage}\n`);
+
+          const output = await runner.runAgent({
+            agentName: runAgentName,
+            agentContext: agentContext,
+            initialMessage: initialMessage,
+          });
+
+          console.log("\n--- AGENT OUTPUT ---\n");
+          console.log(output);
+        } finally {
+          await runner.cleanup();
+        }
+        break;
+
       case "status":
         const statusProjectId = args[1];
         if (!statusProjectId) {
@@ -83,11 +121,12 @@ async function main() {
 Waterfell Orchestrator
 
 Commands:
-  init                              Initialize workspace structure
-  create-project <name> [desc]      Create a new project
-  generate-context <project> <agent> Generate agent context for agent
-  status <project>                  Show project status
-  help                              Show this help
+  init                                    Initialize workspace structure
+  create-project <name> [desc]            Create a new project
+  generate-context <project> <agent>      Generate agent context for agent
+  run-agent <project> <agent> [msg]  Run an agent session
+  status <project>                        Show project status
+  help                                    Show this help
         `);
         break;
     }
