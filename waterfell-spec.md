@@ -582,6 +582,7 @@ deny = ["tool_id"]        # optional
 | `teammates`          | all               | returns active roster         |
 | `ask`                | all               | ask another agent or Big Boss |
 | `tell`               | all               | send message (reply or unsolicited) |
+| `hire_team_member`   | Manager, Big Boss | hire new team member with role |
 | `assign_task`        | Manager, Big Boss | creates task                  |
 | `mark_task_complete` | all               | agent claims completion       |
 | `end_the_day`        | all               | produce resumable summary     |
@@ -1058,14 +1059,14 @@ Orchestrator creates empty markdown files if missing:
 
 ---
 
-## Step 5 — Orchestrator creates Manager’s bootstrap task(s)
+## Step 5 — Orchestrator creates Manager's bootstrap task(s)
 
-To avoid circularity (“who writes the first contract?”), orchestrator creates an explicit initial task assigned to Manager.
+To avoid circularity ("who writes the first contract?"), orchestrator creates an explicit initial task assigned to Manager.
 
 Create task in `state.toml`:
 
 * `T-0000` (or deterministic id)
-* title: “Bootstrap: draft charter + requirements phase contract”
+* title: "Bootstrap: draft charter, requirements contract, and hire team"
 * phase: `requirements`
 * status: `active`
 * assignee: `Morgan#1`
@@ -1077,6 +1078,11 @@ Create task in `state.toml`:
 Orchestrator creates placeholder markdown:
 
 * `projects/<project_id>/tasks/T-0000/brief.md`
+
+The brief includes instructions to:
+* Draft the project charter
+* Draft the requirements phase contract
+* Hire team members with appropriate roles using `hire_team_member` tool
 
 **Orchestrator logs event:**
 
@@ -1150,20 +1156,20 @@ Orchestrator:
 
 ---
 
-## Step 9 — Manager instantiates other agents for Requirements work
+## Step 9 — Manager hires team members for Requirements work
 
-Now that the contract exists and the initial project framing is present, Manager begins dispatch.
+Now that the contract exists and the initial project framing is present, Manager begins building the team and assigning work.
 
 Manager repeats:
 
-1. `instantiate_agent(role=..., scope_repos=...)`
-2. `assign_task(...)` to that agent
+1. `hire_team_member(role=..., scope_repos=...)` to bring on a new team member
+2. `assign_task(...)` to that team member
 
-**Critical:** Manager instantiates agents; orchestrator only prepares them.
+**Critical:** Manager hires team members; orchestrator only prepares them.
 
-### Agent instantiation sequence
+### Team member hiring sequence
 
-When Manager requests an agent:
+When Manager hires a team member:
 
 **Orchestrator:**
 
@@ -1214,7 +1220,7 @@ Manager then reviews their own task (or Big Boss does) and:
 * writes initial narrative artifacts
 * declares phase contract
 * asks Big Boss questions
-* instantiates other agents
+* hires team members
 * assigns tasks
 * decides phase completion
 

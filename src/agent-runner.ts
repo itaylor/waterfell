@@ -4,6 +4,7 @@ import { ollama, generateText } from "ai-sdk-ollama";
 import { createMCPClient } from "@ai-sdk/mcp";
 import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import * as path from "path";
+import * as fs from "fs/promises";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import { filterTools } from "./tool-filter.js";
@@ -22,6 +23,10 @@ export interface AgentSession {
   initialMessage?: string;
   coordinationTools?: Record<string, any>;
   allowedTools?: string[];
+  projectId: string;
+  agentDay: number;
+  dayLogPath: string;
+  maxTurns?: number;
 }
 
 export class AgentRunner {
@@ -70,10 +75,23 @@ export class AgentRunner {
   }
 
   async runAgent(session: AgentSession): Promise<string> {
-    console.log(`\nStarting agent session: ${session.agentName}`);
+    console.log(
+      `\nStarting agent session: ${session.agentName} (Day ${session.agentDay})`,
+    );
 
     const initialMessage =
       session.initialMessage || "Begin working on your assigned task.";
+    const maxTurns = session.maxTurns || 50;
+
+    // Initialize conversation log
+    const conversationLog: string[] = [];
+    conversationLog.push(
+      `# Agent Day Log: ${session.agentName} - Day ${session.agentDay}\n`,
+    );
+    conversationLog.push(`Project: ${session.projectId}\n`);
+    conversationLog.push(`Started: ${new Date().toISOString()}\n\n`);
+    conversationLog.push(`## Initial Context\n\n${session.agentContext}\n\n`);
+    conversationLog.push(`## Conversation\n\n`);
 
     try {
       // Get file operation tools from MCP client
@@ -90,18 +108,129 @@ export class AgentRunner {
         ...(session.coordinationTools || {}),
       };
 
-      const result = await generateText({
-        model: ollama(this.config.model!),
-        system: session.agentContext,
-        prompt: initialMessage,
-        tools: allTools,
-      });
+      // Initialize conversation history for multi-turn
+      const messages: Array<{ role: "user" | "assistant"; content: string }> =
+        [];
+      let turnCount = 0;
+      let finalOutput = "";
+      let shouldContinue = true;
 
-      console.log(`Agent session completed: ${session.agentName}`);
-      return result.text || "(no output)";
+      // Add initial user message
+      messages.push({ role: "user", content: initialMessage });
+      conversationLog.push(`### Turn 1 - User\n\n${initialMessage}\n\n`);
+
+      while (shouldContinue && turnCount < maxTurns) {
+        turnCount++;
+        console.log(`  Turn ${turnCount}...`);
+
+        const result = await generateText({
+          model: ollama(this.config.model!),
+          system: session.agentContext,
+          messages: messages,
+          tools: allTools,
+        });
+
+        // Log assistant response
+        conversationLog.push(`### Turn ${turnCount} - Assistant\n\n`);
+
+        if (result.text) {
+          conversationLog.push(`**Text:** ${result.text}\n\n`);
+          finalOutput = result.text;
+        }
+
+        // Log tool calls
+        if (result.toolCalls && result.toolCalls.length > 0) {
+          conversationLog.push(`**Tool Calls:**\n\n`);
+
+          for (const toolCall of result.toolCalls) {
+            conversationLog.push(`- \`${toolCall.toolName}\``);
+            conversationLog.push(
+              `\n  Args: \`${JSON.stringify((toolCall as any).args)}\`\n`,
+            );
+
+            if (toolCall.toolName === "end_the_day") {
+              shouldContinue = false;
+              conversationLog.push(`  → Ending day\n`);
+            }
+          }
+          conversationLog.push(`\n`);
+
+          // Log tool results
+          if (result.toolResults && result.toolResults.length > 0) {
+            conversationLog.push(`**Tool Results:**\n\n`);
+            for (const toolResult of result.toolResults) {
+              conversationLog.push(`- \`${toolResult.toolName}\`:\n`);
+              conversationLog.push(
+                `  \`\`\`\n${JSON.stringify((toolResult as any).result, null, 2)}\n  \`\`\`\n\n`,
+              );
+            }
+          }
+
+          // Add assistant message with tool calls to history
+          messages.push({
+            role: "assistant",
+            content: result.text || "",
+          });
+
+          // Add tool results as user message
+          if (result.toolResults && result.toolResults.length > 0) {
+            const toolResultsText = result.toolResults
+              .map(
+                (r) =>
+                  `Tool ${r.toolName} returned: ${JSON.stringify((r as any).result)}`,
+              )
+              .join("\n");
+            messages.push({
+              role: "user",
+              content: toolResultsText,
+            });
+          }
+        } else {
+          // No tool calls - agent produced final response
+          messages.push({
+            role: "assistant",
+            content: result.text || "",
+          });
+          shouldContinue = false;
+          conversationLog.push(`*No tool calls - conversation complete*\n\n`);
+        }
+
+        // Safety check
+        if (turnCount >= maxTurns) {
+          conversationLog.push(
+            `\n**Max turns (${maxTurns}) reached - ending session**\n\n`,
+          );
+          finalOutput += "\n\n(Session ended - max turns reached)";
+        }
+      }
+
+      conversationLog.push(`\n## Summary\n\n`);
+      conversationLog.push(`Total turns: ${turnCount}\n`);
+      conversationLog.push(`Completed: ${new Date().toISOString()}\n\n`);
+      conversationLog.push(`Final output:\n${finalOutput}\n`);
+
+      // Write day log
+      await this.writeDayLog(session.dayLogPath, conversationLog.join(""));
+
+      console.log(
+        `Agent session completed: ${session.agentName} (${turnCount} turns)`,
+      );
+      return finalOutput || "(no output)";
     } catch (error: any) {
       console.error(`Agent session error: ${error.message}`);
+      conversationLog.push(`\n## Error\n\n${error.message}\n${error.stack}\n`);
+      await this.writeDayLog(session.dayLogPath, conversationLog.join(""));
       throw error;
+    }
+  }
+
+  private async writeDayLog(logPath: string, content: string): Promise<void> {
+    try {
+      await fs.mkdir(path.dirname(logPath), { recursive: true });
+      await fs.writeFile(logPath, content, "utf-8");
+      console.log(`  Day log written to: ${logPath}`);
+    } catch (error: any) {
+      console.error(`  Failed to write day log: ${error.message}`);
     }
   }
 

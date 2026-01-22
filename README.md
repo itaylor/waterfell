@@ -46,16 +46,16 @@ node dist/index.js create-project "My Project Name"
 This runs the bootstrap sequence from the spec:
 - Creates project state and directory structure
 - Creates project branches in all repos
-- Instantiates the Manager agent
-- Creates the bootstrap task T-0000
+- Hires the Manager agent
+- Creates the bootstrap task T-0000 (includes charter, contract, and hiring team)
 
-### 6. Generate agent context
+### 6. Start the server
 
 ```bash
-node dist/index.js generate-context <project-id> <agent-name>
+node dist/index.js start-server [port]
 ```
 
-This outputs the agent context (system prompt) for the agent.
+The server provides HTTP API for running agents and will host the Big Boss UI.
 
 ### 7. Check project status
 
@@ -66,9 +66,12 @@ node dist/index.js status <project-id>
 ## Architecture
 
 - **Orchestrator** (TypeScript) - Deterministic state machine that maintains canonical state
+- **HTTP Server** (Express) - Provides API for running agents and UI integration
+- **Agent Runner** - Executes multi-turn agent conversations with tool calling
 - **State Manager** - Reads/writes `state.toml` and `events.jsonl`
 - **Agent Context Assembler** - Builds system prompts for agent sessions
 - **Project Creator** - Implements bootstrap sequence
+- **Tool Filter** - Enforces role/phase-based tool policies
 
 ## Key Concepts
 
@@ -77,6 +80,8 @@ node dist/index.js status <project-id>
 - **Tasks**: Work units assigned to agents
 - **Agent Context**: The system prompt given to an agent session, containing all context
 - **State**: All canonical state lives in `state.toml` (TOML for structure, Markdown for narrative)
+- **Messages**: Ask/tell communication between agents and Big Boss, tracked in state with blocking
+- **Day Logs**: Full conversation logs for each agent's work day
 
 ## Development
 
@@ -87,36 +92,59 @@ npm run build  # Build once
 
 ## Status
 
-✅ **Core orchestrator + LLM integration working!**
+✅ **Full multi-agent system working end-to-end!**
 
 Implemented:
 - ✅ Project creation and bootstrap sequence (A.11)
 - ✅ State management (state.toml + events.jsonl)
-- ✅ Agent context assembly
+- ✅ Agent context assembly with full history
 - ✅ Phase and task state machines
-- ✅ Agent instantiation and lifecycle
+- ✅ Agent lifecycle (hiring, day tracking, retirement)
 - ✅ Config system (workspace, roles, phases, tool policies)
-- ✅ CLI interface
-- ✅ LLM integration (OpenAI SDK with Ollama support)
-- ✅ Agent execution with full context awareness
+- ✅ HTTP server for agent execution
+- ✅ LLM integration (Ollama via Vercel AI SDK)
+- ✅ **Multi-turn agent conversations** with tool calling
+- ✅ **Tool policy enforcement** (role/phase-based filtering)
+- ✅ **Coordination tools**: ask, tell, teammates, hire_team_member, assign_task, mark_task_complete, end_the_day
+- ✅ **File operation tools** via agent-mcp (list_dir, read_file, create_file, apply_patch, etc.)
+- ✅ **Day logging** - full conversation logs written to markdown
+- ✅ **Message system** - ask/tell with agent blocking on pending asks
 
 Working example:
 ```bash
-./waterfell.sh init
-./waterfell.sh create-project "My Project"
-./waterfell.sh status <project-id>
-./waterfell.sh generate-context <project-id> <agent-name>
-./waterfell.sh run-agent <project-id> <agent-name> "Your message"
+# Initialize workspace
+node dist/index.js init
+
+# Create a project
+node dist/index.js create-project "My Project"
+
+# Start the server
+node dist/index.js start-server 3001
+
+# Run the Manager agent (in another terminal or via curl)
+curl -X POST 'http://localhost:3001/api/projects/<project-id>/agents/Morgan%231/run' \
+  -H "Content-Type: application/json" \
+  -d '{"message": "Please complete your bootstrap task."}'
+
+# Check status
+node dist/index.js status <project-id>
 ```
 
 Configuration (environment variables):
-- `OPENAI_API_KEY` - API key (default: "ollama" for local)
-- `OPENAI_BASE_URL` - Base URL (default: "http://127.0.0.1:11434/v1")
-- `OPENAI_MODEL` - Model name (default: "gpt-oss:20b-128k")
+- `OLLAMA_BASE_URL` - Ollama server URL (default: "http://127.0.0.1:11434")
+- `OLLAMA_MODEL` - Model name (default: "gpt-oss:20b-128k")
+
+What works now:
+- Manager agent completes bootstrap (creates charter, contract, hires team)
+- Manager hires other agents (UI Engineer, Backend Engineer, etc.)
+- Manager assigns tasks to team members
+- Agents ask Big Boss questions (blocking until answered)
+- Full multi-turn conversations with tool calls
+- Day logs capture all agent activity
 
 Next steps:
-- MCP tool integration (coordination tools + agent-mcp)
-- Tool calling support for agent actions
-- Multi-turn agent conversations
-- UI for Big Boss interaction
-- Tool gating based on role/phase policies
+- **Big Boss UI** for answering asks and monitoring projects (CRITICAL - agents are blocked!)
+- Multi-project support
+- Agent-to-agent communication (delivering tells to active sessions)
+- Summary generation on end_the_day
+- Phase contract declaration and transitions

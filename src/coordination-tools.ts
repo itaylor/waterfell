@@ -55,6 +55,15 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
       ),
   });
 
+  const hireTeamMemberParams = z.object({
+    role: z
+      .string()
+      .describe("Role ID (e.g. 'ui_engineer', 'backend_engineer')"),
+    scopeRepos: z
+      .array(z.string())
+      .describe("Repository IDs this agent will work in"),
+  });
+
   return {
     ask: {
       description:
@@ -108,9 +117,25 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
       },
     } as Tool,
 
+    hire_team_member: {
+      description:
+        "Hire a new team member with a specific role. Manager only. The team member must be hired before tasks can be assigned to them.",
+      inputSchema: hireTeamMemberParams,
+      execute: async (args: z.infer<typeof hireTeamMemberParams>) => {
+        const { role, scopeRepos } = args;
+        await orchestrator.loadProject(projectId);
+        const newAgentName = await orchestrator.instantiateAgent(
+          role,
+          scopeRepos,
+          agentName,
+        );
+        return `Team member ${newAgentName} hired with role ${role}.`;
+      },
+    } as Tool,
+
     assign_task: {
       description:
-        "Create and assign a task to an agent. Manager only. Requires a task brief to be written first.",
+        "Create and assign a task to an agent. Manager only. The agent must already be instantiated. Requires a task brief to be written first.",
       inputSchema: assignTaskParams,
       execute: async (args: z.infer<typeof assignTaskParams>) => {
         const { title, assignee, phase, scopeRepos, dependsOn } = args;

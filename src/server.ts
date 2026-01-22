@@ -104,6 +104,9 @@ export class WaterfellServer {
         toolPolicy,
       });
 
+      // Prepare day log path
+      const dayLogPath = `projects/${projectId}/logs/agents/${agentName}/day-${String(agent.day).padStart(3, "0")}.md`;
+
       // Run agent session with filtered tools
       const output = await this.agentRunner.runAgent({
         agentName: agentName as string,
@@ -111,6 +114,9 @@ export class WaterfellServer {
         initialMessage: message || "Begin working on your assigned task.",
         coordinationTools: filteredCoordinationTools,
         allowedTools: allowedToolNames,
+        projectId: projectId as string,
+        agentDay: agent.day,
+        dayLogPath,
       });
 
       res.json({

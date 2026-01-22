@@ -85,6 +85,12 @@ async function main() {
         }
         await orchestrator.initialize();
         await orchestrator.loadProject(runProjectId);
+        const runState = orchestrator.getProjectState();
+        const agent = runState.agents.find((a) => a.name === runAgentName);
+        if (!agent) {
+          console.error(`Agent ${runAgentName} not found`);
+          process.exit(1);
+        }
         const agentContext =
           await orchestrator.generateAgentContext(runAgentName);
 
@@ -98,10 +104,15 @@ async function main() {
           console.log(`\nRunning agent: ${runAgentName}`);
           console.log(`Initial message: ${initialMessage}\n`);
 
+          const dayLogPath = `projects/${runProjectId}/logs/agents/${runAgentName}/day-${String(agent.day).padStart(3, "0")}.md`;
+
           const output = await runner.runAgent({
             agentName: runAgentName,
             agentContext: agentContext,
             initialMessage: initialMessage,
+            projectId: runProjectId,
+            agentDay: agent.day,
+            dayLogPath,
           });
 
           console.log("\n--- AGENT OUTPUT ---\n");

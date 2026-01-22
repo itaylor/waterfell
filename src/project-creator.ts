@@ -306,7 +306,7 @@ export class ProjectCreator {
 
     const task: TaskRecord = {
       id: taskId,
-      title: "Bootstrap: draft charter + requirements phase contract",
+      title: "Bootstrap: draft charter, requirements contract, and hire team",
       phase: state.current_phase,
       status: "active",
       assignee: managerName,
@@ -346,22 +346,26 @@ export class ProjectCreator {
     const briefContent = `# Task Brief — ${taskId}: ${task.title}
 
 ## Objective
-Produce initial project charter and requirements phase contract suitable for Big Boss review.
+Bootstrap the project by producing the initial project charter, requirements phase contract, and hiring the team members needed to execute the project.
 
 ## Deliverables
 - Draft charter markdown at: ${state.project_charter_path}
 - Draft Phase Contract at: ${state.phase_contracts[0].contract_path}
+- Hire team members with appropriate roles for the project (use \`hire_team_member\` tool)
 
 ## Definition of Done
 - Charter clearly states goals, non-goals, constraints, and success metrics.
 - Contract states which downstream artifacts/phases are required vs likely waived.
 - Any ambiguous requirements are converted into explicit open questions to ask the Big Boss.
+- Team members have been hired for the roles needed to complete the project work.
 
 ## Context
 ${state.project_name}
 
 ## Notes
 This is the bootstrap task created by the orchestrator to initialize the project.
+Use the \`hire_team_member\` tool to bring on team members with roles like 'ui_engineer', 'backend_engineer', 'qa_engineer', etc.
+Once hired, you can assign them tasks using the \`assign_task\` tool.
 `;
 
     await fs.writeFile(
