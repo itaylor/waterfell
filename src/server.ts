@@ -3,10 +3,13 @@
 
 import express, { Request, Response } from "express";
 import cors from "cors";
+import { WebSocketServer } from "ws";
+import { newWebSocketRpcSession } from "capnweb";
 import { Orchestrator } from "./orchestrator.js";
 import { AgentRunner } from "./agent-runner.js";
 import { createCoordinationTools } from "./coordination-tools.js";
 import { filterToolsByPolicy } from "./tool-filter.js";
+import { BigBossAPIServer } from "./api-server.js";
 
 export interface ServerConfig {
   port: number;
@@ -19,6 +22,8 @@ export class WaterfellServer {
   private agentRunner: AgentRunner;
   private config: ServerConfig;
   private server: any;
+  private wss: WebSocketServer | null = null;
+  private apiServer: BigBossAPIServer | null = null;
 
   constructor(config: ServerConfig) {
     this.config = config;
@@ -52,6 +57,14 @@ export class WaterfellServer {
       "/api/projects/:projectId/agents/:agentName/run",
       this.handleRunAgent.bind(this),
     );
+
+    // Serve UI static files
+    this.app.use(express.static("ui/dist"));
+
+    // Fallback to index.html for client-side routing (must be last)
+    this.app.get("*", (_req, res) => {
+      res.sendFile("index.html", { root: "ui/dist" });
+    });
   }
 
   // Agent execution handler
@@ -133,6 +146,12 @@ export class WaterfellServer {
     await this.orchestrator.initialize();
     await this.agentRunner.initialize();
 
+    // Create API server instance
+    this.apiServer = new BigBossAPIServer(
+      this.config.waterfellRoot,
+      this.orchestrator,
+    );
+
     return new Promise((resolve) => {
       this.server = this.app.listen(this.config.port, () => {
         console.log(
@@ -141,13 +160,45 @@ export class WaterfellServer {
         console.log(
           `Health check: http://localhost:${this.config.port}/health`,
         );
+
+        // Set up WebSocket server for capnweb
+        this.setupWebSocket();
+
         resolve();
       });
     });
   }
 
+  private setupWebSocket() {
+    this.wss = new WebSocketServer({ server: this.server, path: "/api/ws" });
+
+    this.wss.on("connection", (ws) => {
+      console.log("WebSocket client connected");
+
+      // Create RPC session with our API server using capnweb helper
+      newWebSocketRpcSession(ws as any, this.apiServer!);
+
+      ws.on("close", () => {
+        console.log("WebSocket client disconnected");
+      });
+
+      ws.on("error", (err) => {
+        console.error("WebSocket error:", err);
+      });
+    });
+
+    console.log(
+      `WebSocket server ready at ws://localhost:${this.config.port}/api/ws`,
+    );
+  }
+
   async stop(): Promise<void> {
     await this.agentRunner.cleanup();
+
+    // Close WebSocket server
+    if (this.wss) {
+      this.wss.close();
+    }
 
     return new Promise((resolve) => {
       if (this.server) {

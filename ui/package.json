@@ -1,0 +1,29 @@
+{
+  "name": "waterfell-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "parcel src/index.html --port 3002",
+    "build": "parcel build src/index.html --dist-dir dist --public-url ./",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@itaylor/react-capnweb": "file:../../react-capnweb/npm",
+    "@itaylor/type-router-react": "^1.0.3",
+    "capnweb": "^0.4.0",
+    "immersed": "^2.0.0",
+    "react": "^19.0.0",
+    "react-aria-components": "^1.5.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@parcel/transformer-typescript-tsc": "^2.16.3",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "buffer": "^6.0.3",
+    "parcel": "^2.16.3",
+    "process": "^0.11.10",
+    "typescript": "^5.7.2"
+  }
+}

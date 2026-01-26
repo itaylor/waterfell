@@ -49,15 +49,27 @@ This runs the bootstrap sequence from the spec:
 - Hires the Manager agent
 - Creates the bootstrap task T-0000 (includes charter, contract, and hiring team)
 
-### 6. Start the server
+### 6. Build and start the UI (optional but recommended)
+
+```bash
+cd ui
+npm install
+npm run build
+cd ..
+```
+
+### 7. Start the server
 
 ```bash
 node dist/index.js start-server [port]
 ```
 
-The server provides HTTP API for running agents and will host the Big Boss UI.
+The server provides:
+- HTTP API for running agents
+- WebSocket API for Big Boss UI (capnweb)
+- Static file serving for the UI at `http://localhost:3001`
 
-### 7. Check project status
+### 8. Check project status
 
 ```bash
 node dist/index.js status <project-id>
@@ -109,6 +121,7 @@ Implemented:
 - ✅ **File operation tools** via agent-mcp (list_dir, read_file, create_file, apply_patch, etc.)
 - ✅ **Day logging** - full conversation logs written to markdown
 - ✅ **Message system** - ask/tell with agent blocking on pending asks
+- ✅ **Big Boss UI** - React app with capnweb WebSocket communication
 
 Working example:
 ```bash
@@ -141,10 +154,10 @@ What works now:
 - Agents ask Big Boss questions (blocking until answered)
 - Full multi-turn conversations with tool calls
 - Day logs capture all agent activity
+- **Big Boss UI** - web interface for managing projects and answering agent questions
 
 Next steps:
-- **Big Boss UI** for answering asks and monitoring projects (CRITICAL - agents are blocked!)
-- Multi-project support
+- Multi-project support (UI already supports it)
 - Agent-to-agent communication (delivering tells to active sessions)
 - Summary generation on end_the_day
 - Phase contract declaration and transitions
