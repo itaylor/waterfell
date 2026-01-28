@@ -1,26 +1,22 @@
-// ProjectList component - displays list of projects in left rail
+// ProjectList component - displays list of projects in left rail with routing
 
-import React, { Suspense } from "react";
+import { Suspense } from "react";
 import { useCapnWeb } from "../api-client";
+import { Link, useParams, useRoute } from "../routes";
 import type { ProjectListItem } from "../../../src/api-types";
 
-interface ProjectListProps {
-  activeProjectId?: string;
-  onSelectProject: (projectId: string) => void;
-}
-
-function ProjectListContent({
-  activeProjectId,
-  onSelectProject,
-}: ProjectListProps) {
+function ProjectListContent() {
   const projects = useCapnWeb<ProjectListItem[]>(
-    (api) => api.listProjects(),
+    (api) => Promise.resolve(api.listProjects()),
     [],
   );
 
+  const params = useParams();
+  const currentProjectId = "projectId" in params ? params.projectId : null;
+
   if (!projects || projects.length === 0) {
     return (
-      <div className="empty-state">
+      <div className="empty-state" style={{ padding: "40px 16px" }}>
         <div className="empty-state-icon">📋</div>
         <h3>No projects yet</h3>
         <p>Create your first project to get started</p>
@@ -30,12 +26,11 @@ function ProjectListContent({
 
   return (
     <div className="project-list">
-      {projects.map((project) => (
+      {projects.map((project: ProjectListItem) => (
         <ProjectListItem
           key={project.project_id}
           project={project}
-          isActive={project.project_id === activeProjectId}
-          onSelect={onSelectProject}
+          isActive={project.project_id === currentProjectId}
         />
       ))}
     </div>
@@ -45,23 +40,16 @@ function ProjectListContent({
 interface ProjectListItemProps {
   project: ProjectListItem;
   isActive: boolean;
-  onSelect: (projectId: string) => void;
 }
 
-function ProjectListItem({
-  project,
-  isActive,
-  onSelect,
-}: ProjectListItemProps) {
-  const handleClick = () => {
-    onSelect(project.project_id);
-  };
-
+function ProjectListItem({ project, isActive }: ProjectListItemProps) {
   return (
-    <div
+    <Link
+      to="/project/:projectId"
+      params={{ projectId: project.project_id }}
       className="project-list-item"
       data-active={isActive}
-      onClick={handleClick}
+      style={{ textDecoration: "none" }}
     >
       <div className="project-name">
         <span>{project.project_name}</span>
@@ -75,20 +63,37 @@ function ProjectListItem({
           {project.agent_count} agent{project.agent_count !== 1 ? "s" : ""}
         </div>
       </div>
+    </Link>
+  );
+}
+
+function RailFooter() {
+  const route = useRoute();
+
+  return (
+    <div className="rail-footer">
+      <Link
+        to="/settings"
+        className="nav-button"
+        data-active={route.path === "/settings"}
+      >
+        ⚙ Settings
+      </Link>
+
+      <Link to="/create-project" className="nav-button create-project-button">
+        + New Project
+      </Link>
     </div>
   );
 }
 
-export function ProjectList({
-  activeProjectId,
-  onSelectProject,
-}: ProjectListProps) {
+export function ProjectList() {
   return (
-    <Suspense fallback={<div className="loading">Loading projects...</div>}>
-      <ProjectListContent
-        activeProjectId={activeProjectId}
-        onSelectProject={onSelectProject}
-      />
-    </Suspense>
+    <>
+      <Suspense fallback={<div className="loading">Loading projects...</div>}>
+        <ProjectListContent />
+      </Suspense>
+      <RailFooter />
+    </>
   );
 }

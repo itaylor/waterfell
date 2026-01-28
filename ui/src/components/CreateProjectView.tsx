@@ -2,21 +2,15 @@
 
 import React, { useState } from "react";
 import { useCapnWebApi } from "../api-client";
+import { useNavigate } from "../routes";
 import type {
   CreateProjectRequest,
   CreateProjectResult,
 } from "../../../src/api-types";
 
-interface CreateProjectViewProps {
-  onCreated: (projectId: string) => void;
-  onCancel: () => void;
-}
-
-export function CreateProjectView({
-  onCreated,
-  onCancel,
-}: CreateProjectViewProps) {
+export function CreateProjectView() {
   const api = useCapnWebApi();
+  const navigate = useNavigate();
 
   const [projectName, setProjectName] = useState("");
   const [description, setDescription] = useState("");
@@ -46,7 +40,7 @@ export function CreateProjectView({
 
       if (result.success) {
         // Navigate to the new project
-        onCreated(result.project_id);
+        await navigate("/project/:projectId", { projectId: result.project_id });
       } else {
         setError(result.error || "Failed to create project");
       }
@@ -57,8 +51,8 @@ export function CreateProjectView({
     }
   };
 
-  const handleCancel = () => {
-    onCancel();
+  const handleCancel = async () => {
+    await navigate("/");
   };
 
   return (

@@ -9,10 +9,11 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@itaylor/react-capnweb": "file:../../react-capnweb/npm",
+    "@itaylor/react-capnweb": "^0.0.2",
     "@itaylor/type-router-react": "^1.0.3",
     "capnweb": "^0.4.0",
     "immersed": "^2.0.0",
+    "immersed-react": "^2.0.1",
     "react": "^19.0.0",
     "react-aria-components": "^1.5.0",
     "react-dom": "^19.0.0"
@@ -25,5 +26,8 @@
     "parcel": "^2.16.3",
     "process": "^0.11.10",
     "typescript": "^5.7.2"
+  },
+  "@parcel/resolver-default": {
+    "packageExports": true
   }
 }

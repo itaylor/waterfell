@@ -1,7 +1,7 @@
 // AgentDayLog component - displays an agent's day log
 
-import React from 'react';
-import { useCapnWeb } from '../api-client';
+import React from "react";
+import { useCapnWeb } from "../api-client";
 
 interface AgentDayLogProps {
   projectId: string;
@@ -11,8 +11,8 @@ interface AgentDayLogProps {
 
 export function AgentDayLog({ projectId, agentName, day }: AgentDayLogProps) {
   const logContent = useCapnWeb<string>(
-    (api) => api.getAgentDayLog(projectId, agentName, day),
-    [projectId, agentName, day]
+    (api: any) => api.getAgentDayLog(projectId, agentName, day),
+    [projectId, agentName, day],
   );
 
   if (!logContent) {
@@ -41,7 +41,7 @@ interface MarkdownContentProps {
 
 function MarkdownContent({ content }: MarkdownContentProps) {
   // Very basic markdown parsing
-  const lines = content.split('\n');
+  const lines = content.split("\n");
   const elements: React.ReactNode[] = [];
   let currentPre: string[] = [];
   let inCodeBlock = false;
@@ -50,12 +50,12 @@ function MarkdownContent({ content }: MarkdownContentProps) {
     const line = lines[i];
 
     // Code blocks
-    if (line.startsWith('```')) {
+    if (line.startsWith("```")) {
       if (inCodeBlock) {
         elements.push(
           <pre key={i}>
-            <code>{currentPre.join('\n')}</code>
-          </pre>
+            <code>{currentPre.join("\n")}</code>
+          </pre>,
         );
         currentPre = [];
         inCodeBlock = false;
@@ -71,35 +71,35 @@ function MarkdownContent({ content }: MarkdownContentProps) {
     }
 
     // Headers
-    if (line.startsWith('### ')) {
+    if (line.startsWith("### ")) {
       elements.push(<h3 key={i}>{line.substring(4)}</h3>);
-    } else if (line.startsWith('## ')) {
+    } else if (line.startsWith("## ")) {
       elements.push(<h2 key={i}>{line.substring(3)}</h2>);
-    } else if (line.startsWith('# ')) {
+    } else if (line.startsWith("# ")) {
       elements.push(<h1 key={i}>{line.substring(2)}</h1>);
     }
     // Lists
     else if (line.match(/^[\s]*[-*]\s+/)) {
       const indent = line.match(/^(\s*)/)?.[1].length || 0;
-      const content = line.replace(/^[\s]*[-*]\s+/, '');
+      const content = line.replace(/^[\s]*[-*]\s+/, "");
       elements.push(
         <div key={i} style={{ marginLeft: `${indent * 8}px` }}>
           • {content}
-        </div>
+        </div>,
       );
     }
     // Numbered lists
     else if (line.match(/^[\s]*\d+\.\s+/)) {
       const indent = line.match(/^(\s*)/)?.[1].length || 0;
-      const content = line.replace(/^[\s]*\d+\.\s+/, '');
+      const content = line.replace(/^[\s]*\d+\.\s+/, "");
       elements.push(
         <div key={i} style={{ marginLeft: `${indent * 8}px` }}>
           {content}
-        </div>
+        </div>,
       );
     }
     // Empty lines
-    else if (line.trim() === '') {
+    else if (line.trim() === "") {
       elements.push(<br key={i} />);
     }
     // Regular text
@@ -112,8 +112,8 @@ function MarkdownContent({ content }: MarkdownContentProps) {
   if (inCodeBlock && currentPre.length > 0) {
     elements.push(
       <pre key="final">
-        <code>{currentPre.join('\n')}</code>
-      </pre>
+        <code>{currentPre.join("\n")}</code>
+      </pre>,
     );
   }
 

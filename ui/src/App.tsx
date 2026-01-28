@@ -1,18 +1,9 @@
-// Main App component with simple state-based routing
+// Main App component using type-router-react and immersed
 
-import React, { useState } from "react";
 import { CapnWebProvider, useConnectionState } from "./api-client";
+import { RouterProvider, ActiveView } from "./routes";
 import { ProjectList } from "./components/ProjectList";
-import { ProjectView } from "./components/ProjectView";
-import { SettingsView } from "./components/SettingsView";
-import { CreateProjectView } from "./components/CreateProjectView";
 import "./styles.css";
-
-type Route =
-  | { view: "projects" }
-  | { view: "project"; projectId: string }
-  | { view: "settings" }
-  | { view: "create-project" };
 
 function ConnectionStatus() {
   const state = useConnectionState();
@@ -36,8 +27,6 @@ function ConnectionStatus() {
 }
 
 function AppContent() {
-  const [route, setRoute] = useState<Route>({ view: "projects" });
-
   return (
     <div className="app-container">
       <ConnectionStatus />
@@ -50,56 +39,12 @@ function AppContent() {
             <p className="app-subtitle">Big Boss UI</p>
           </div>
 
-          <ProjectList
-            activeProjectId={
-              route.view === "project" ? route.projectId : undefined
-            }
-            onSelectProject={(projectId) =>
-              setRoute({ view: "project", projectId })
-            }
-          />
-
-          <div className="rail-footer">
-            <button
-              className="nav-button"
-              onClick={() => setRoute({ view: "settings" })}
-              data-active={route.view === "settings"}
-            >
-              ⚙ Settings
-            </button>
-
-            <button
-              className="nav-button create-project-button"
-              onClick={() => setRoute({ view: "create-project" })}
-            >
-              + New Project
-            </button>
-          </div>
+          <ProjectList />
         </aside>
 
         {/* Main content */}
         <main className="main-content">
-          {route.view === "projects" && (
-            <div className="welcome-view">
-              <h2>Welcome to Waterfell</h2>
-              <p>Select a project from the list or create a new one.</p>
-            </div>
-          )}
-
-          {route.view === "project" && (
-            <ProjectView projectId={route.projectId} />
-          )}
-
-          {route.view === "settings" && <SettingsView />}
-
-          {route.view === "create-project" && (
-            <CreateProjectView
-              onCreated={(projectId) =>
-                setRoute({ view: "project", projectId })
-              }
-              onCancel={() => setRoute({ view: "projects" })}
-            />
-          )}
+          <ActiveView />
         </main>
       </div>
     </div>
@@ -109,7 +54,9 @@ function AppContent() {
 export function App() {
   return (
     <CapnWebProvider>
-      <AppContent />
+      <RouterProvider>
+        <AppContent />
+      </RouterProvider>
     </CapnWebProvider>
   );
 }

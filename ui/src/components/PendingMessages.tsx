@@ -1,8 +1,9 @@
 // PendingMessages component - displays pending asks for Big Boss
 
-import React, { Suspense, useState } from 'react';
-import { useCapnWeb, useCapnWebApi } from '../api-client';
-import type { PendingMessage } from '../../../src/api-types';
+import { Suspense, useState } from "react";
+import { useCapnWeb, useCapnWebApi } from "../api-client";
+import { triggerRefresh } from "../State";
+import type { PendingMessage } from "../../../src/api-types";
 
 interface PendingMessagesProps {
   projectId: string;
@@ -11,8 +12,8 @@ interface PendingMessagesProps {
 function PendingMessagesContent({ projectId }: PendingMessagesProps) {
   const api = useCapnWebApi();
   const messages = useCapnWeb<PendingMessage[]>(
-    (api) => api.getPendingMessages(projectId),
-    [projectId]
+    (api: any) => api.getPendingMessages(projectId),
+    [projectId],
   );
 
   const [expandedMessage, setExpandedMessage] = useState<string | null>(null);
@@ -34,7 +35,7 @@ function PendingMessagesContent({ projectId }: PendingMessagesProps) {
   const handleReply = async (messageId: string) => {
     const reply = replyText[messageId];
     if (!reply || !reply.trim()) {
-      alert('Please enter a reply');
+      alert("Please enter a reply");
       return;
     }
 
@@ -43,10 +44,10 @@ function PendingMessagesContent({ projectId }: PendingMessagesProps) {
     try {
       await api.replyToMessage(projectId, messageId, reply);
       // Clear the reply text and collapse
-      setReplyText({ ...replyText, [messageId]: '' });
+      setReplyText({ ...replyText, [messageId]: "" });
       setExpandedMessage(null);
-      // Force refresh by reloading
-      window.location.reload();
+      // Trigger data refresh
+      triggerRefresh();
     } catch (error: any) {
       alert(`Error sending reply: ${error.message}`);
     } finally {
@@ -57,7 +58,7 @@ function PendingMessagesContent({ projectId }: PendingMessagesProps) {
   return (
     <div className="pending-messages">
       <h3>⚠ Pending Questions ({messages.length})</h3>
-      {messages.map((message) => (
+      {messages.map((message: PendingMessage) => (
         <div key={message.id} className="message-card">
           <div className="message-header">
             <span className="message-from">From: {message.from}</span>
@@ -68,7 +69,9 @@ function PendingMessagesContent({ projectId }: PendingMessagesProps) {
           <div className="message-preview">{message.preview}</div>
           <div className="message-actions">
             <button onClick={() => handleViewMessage(message.id)}>
-              {expandedMessage === message.id ? '▼ Hide' : '▶ View Full Message'}
+              {expandedMessage === message.id
+                ? "▼ Hide"
+                : "▶ View Full Message"}
             </button>
           </div>
 
@@ -76,7 +79,7 @@ function PendingMessagesContent({ projectId }: PendingMessagesProps) {
             <MessageDetail
               projectId={projectId}
               messageId={message.id}
-              replyText={replyText[message.id] || ''}
+              replyText={replyText[message.id] || ""}
               onReplyChange={(text) =>
                 setReplyText({ ...replyText, [message.id]: text })
               }
@@ -108,8 +111,8 @@ function MessageDetail({
   loading,
 }: MessageDetailProps) {
   const content = useCapnWeb<string>(
-    (api) => api.getMessageContent(projectId, messageId),
-    [projectId, messageId]
+    (api: any) => api.getMessageContent(projectId, messageId),
+    [projectId, messageId],
   );
 
   if (!content) {
@@ -119,7 +122,9 @@ function MessageDetail({
   return (
     <div className="reply-dialog">
       <div className="message-full-content">
-        <pre style={{ whiteSpace: 'pre-wrap', fontSize: '13px' }}>{content}</pre>
+        <pre style={{ whiteSpace: "pre-wrap", fontSize: "13px" }}>
+          {content}
+        </pre>
       </div>
       <div className="reply-form">
         <label className="form-label">Your Reply:</label>
@@ -136,7 +141,7 @@ function MessageDetail({
             onClick={onSend}
             disabled={loading || !replyText.trim()}
           >
-            {loading ? 'Sending...' : 'Send Reply'}
+            {loading ? "Sending..." : "Send Reply"}
           </button>
         </div>
       </div>

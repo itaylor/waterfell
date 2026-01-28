@@ -2,6 +2,7 @@
 
 import { initCapnWebSocket } from "@itaylor/react-capnweb/websocket";
 import type { BigBossAPI } from "../../src/api-types";
+import { setConnectionStatus } from "./State";
 
 // Determine WebSocket URL based on current location
 const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -20,20 +21,24 @@ export const {
 } = initCapnWebSocket<BigBossAPI>(wsUrl, {
   timeout: 10000,
   retries: 10,
-  backoffStrategy: (retryCount) => {
+  backoffStrategy: (retryCount: number) => {
     // Exponential backoff: 1s, 2s, 4s, 8s, 16s, max 30s
     return Math.min(1000 * Math.pow(2, retryCount - 1), 30000);
   },
   onConnected: () => {
     console.log("Connected to Waterfell server");
+    setConnectionStatus("connected");
   },
-  onDisconnected: (reason) => {
+  onDisconnected: (reason?: string) => {
     console.warn("Disconnected from server:", reason);
+    setConnectionStatus("disconnected");
   },
-  onReconnecting: (attempt) => {
+  onReconnecting: (attempt: number) => {
     console.log(`Reconnecting to server (attempt ${attempt})...`);
+    setConnectionStatus("reconnecting");
   },
   onReconnectFailed: () => {
     console.error("Failed to reconnect to server after all retries");
+    setConnectionStatus("disconnected");
   },
 });

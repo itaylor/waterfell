@@ -1,22 +1,44 @@
-// ProjectView component - displays project overview and agent tabs
+// ProjectView component - displays project overview with routed tabs using react-aria-components
 
-import React, { Suspense, useState } from 'react';
-import { useCapnWeb, useCapnWebApi } from '../api-client';
-import type { ProjectState } from '../../../src/api-types';
-import { PendingMessages } from './PendingMessages';
-import { AgentDayLog } from './AgentDayLog';
+import React, { Suspense } from "react";
+import { useCapnWeb } from "../api-client";
+import { useParams, useNavigate, useRoute } from "../routes";
+import type { ProjectState } from "../../../src/types";
+import { PendingMessages } from "./PendingMessages";
+import { AgentDayLog } from "./AgentDayLog";
+import { Tabs, TabList, Tab, TabPanel } from "react-aria-components";
 
-interface ProjectViewProps {
+export function ProjectView() {
+  const params = useParams();
+  const projectId = "projectId" in params ? params.projectId : "";
+
+  if (!projectId) {
+    return (
+      <div className="error">
+        <p>No project ID provided</p>
+      </div>
+    );
+  }
+
+  return (
+    <Suspense fallback={<div className="loading">Loading project...</div>}>
+      <ProjectViewContent projectId={projectId} />
+    </Suspense>
+  );
+}
+
+interface ProjectViewContentProps {
   projectId: string;
 }
 
-function ProjectViewContent({ projectId }: ProjectViewProps) {
+function ProjectViewContent({ projectId }: ProjectViewContentProps) {
   const state = useCapnWeb<ProjectState>(
-    (api) => api.getProjectState(projectId),
-    [projectId]
+    (api: any) => api.getProjectState(projectId),
+    [projectId],
   );
 
-  const [activeTab, setActiveTab] = useState<string>('overview');
+  const params = useParams();
+  const navigate = useNavigate();
 
   if (!state) {
     return <div className="loading">Loading project...</div>;
@@ -24,12 +46,34 @@ function ProjectViewContent({ projectId }: ProjectViewProps) {
 
   // Sort agents: Manager first, then by name
   const sortedAgents = [...state.agents].sort((a, b) => {
-    if (a.role === 'manager') return -1;
-    if (b.role === 'manager') return 1;
+    if (a.role === "manager") return -1;
+    if (b.role === "manager") return 1;
     return a.name.localeCompare(b.name);
   });
 
-  const activeAgents = sortedAgents.filter((a) => a.status === 'active');
+  const activeAgents = sortedAgents.filter((a) => a.status === "active");
+
+  // Determine selected tab from route
+  const route = useRoute();
+  const selectedKey =
+    "agentName" in params
+      ? params.agentName
+      : route.path === `/project/${projectId}/overview`
+        ? "overview"
+        : activeAgents.length > 0
+          ? activeAgents[0].name
+          : "overview";
+
+  const handleSelectionChange = (key: React.Key) => {
+    if (key === "overview") {
+      navigate(`/project/:projectId/overview`, { projectId });
+    } else {
+      navigate(`/project/:projectId/agent/:agentName`, {
+        projectId,
+        agentName: key.toString(),
+      });
+    }
+  };
 
   return (
     <div className="project-view">
@@ -51,43 +95,40 @@ function ProjectViewContent({ projectId }: ProjectViewProps) {
         </div>
       </div>
 
-      <div className="tabs-container">
-        <div className="tabs-list">
-          <button
-            className="tab-button"
-            data-active={activeTab === 'overview'}
-            onClick={() => setActiveTab('overview')}
-          >
+      <Tabs
+        className="tabs-container"
+        selectedKey={selectedKey}
+        onSelectionChange={handleSelectionChange}
+      >
+        <TabList className="tabs-list" aria-label="Project sections">
+          <Tab id="overview" className="tab-button">
             Overview
-          </button>
+          </Tab>
           {activeAgents.map((agent) => (
-            <button
-              key={agent.name}
-              className="tab-button"
-              data-active={activeTab === agent.name}
-              onClick={() => setActiveTab(agent.name)}
-            >
+            <Tab key={agent.name} id={agent.name} className="tab-button">
               {agent.name} (Day {agent.day})
-            </button>
+            </Tab>
           ))}
-        </div>
+        </TabList>
 
-        <div className="tab-content">
-          {activeTab === 'overview' && (
-            <OverviewTab projectId={projectId} state={state} />
-          )}
-          {activeAgents.map((agent) =>
-            activeTab === agent.name ? (
-              <AgentTab
-                key={agent.name}
+        <TabPanel id="overview" className="tab-content">
+          <OverviewTab projectId={projectId} state={state} />
+        </TabPanel>
+
+        {activeAgents.map((agent) => (
+          <TabPanel key={agent.name} id={agent.name} className="tab-content">
+            <Suspense
+              fallback={<div className="loading">Loading agent log...</div>}
+            >
+              <AgentDayLog
                 projectId={projectId}
                 agentName={agent.name}
                 day={agent.day}
               />
-            ) : null
-          )}
-        </div>
-      </div>
+            </Suspense>
+          </TabPanel>
+        ))}
+      </Tabs>
     </div>
   );
 }
@@ -109,7 +150,8 @@ function OverviewTab({ projectId, state }: OverviewTabProps) {
             <strong>Project ID:</strong> {state.project_id}
           </div>
           <div className="info-item">
-            <strong>Created:</strong> {new Date(state.created_at).toLocaleString()}
+            <strong>Created:</strong>{" "}
+            {new Date(state.created_at).toLocaleString()}
           </div>
           <div className="info-item">
             <strong>Current Phase:</strong> {state.current_phase}
@@ -121,11 +163,14 @@ function OverviewTab({ projectId, state }: OverviewTabProps) {
       </div>
 
       <div className="project-section">
-        <h3>Active Agents ({state.agents.filter((a) => a.status === 'active').length})</h3>
+        <h3>
+          Active Agents (
+          {state.agents.filter((a: any) => a.status === "active").length})
+        </h3>
         <div className="agents-list">
           {state.agents
-            .filter((a) => a.status === 'active')
-            .map((agent) => (
+            .filter((a: any) => a.status === "active")
+            .map((agent: any) => (
               <div key={agent.name} className="agent-card">
                 <div className="agent-name">
                   {agent.name}
@@ -148,7 +193,7 @@ function OverviewTab({ projectId, state }: OverviewTabProps) {
       <div className="project-section">
         <h3>Tasks ({state.tasks.length})</h3>
         <div className="tasks-list">
-          {state.tasks.map((task) => (
+          {state.tasks.map((task: any) => (
             <div key={task.id} className="task-card">
               <div className="task-header">
                 <span className="task-id">{task.id}</span>
@@ -158,7 +203,7 @@ function OverviewTab({ projectId, state }: OverviewTabProps) {
               </div>
               <div className="task-title">{task.title}</div>
               <div className="task-meta">
-                <div>Assignee: {task.assignee || 'Unassigned'}</div>
+                <div>Assignee: {task.assignee || "Unassigned"}</div>
                 <div>Phase: {task.phase}</div>
               </div>
             </div>
@@ -166,27 +211,5 @@ function OverviewTab({ projectId, state }: OverviewTabProps) {
         </div>
       </div>
     </div>
-  );
-}
-
-interface AgentTabProps {
-  projectId: string;
-  agentName: string;
-  day: number;
-}
-
-function AgentTab({ projectId, agentName, day }: AgentTabProps) {
-  return (
-    <Suspense fallback={<div className="loading">Loading agent log...</div>}>
-      <AgentDayLog projectId={projectId} agentName={agentName} day={day} />
-    </Suspense>
-  );
-}
-
-export function ProjectView({ projectId }: ProjectViewProps) {
-  return (
-    <Suspense fallback={<div className="loading">Loading project...</div>}>
-      <ProjectViewContent projectId={projectId} />
-    </Suspense>
   );
 }
