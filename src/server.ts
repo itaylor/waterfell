@@ -62,7 +62,7 @@ export class WaterfellServer {
     this.app.use(express.static("ui/dist"));
 
     // Fallback to index.html for client-side routing (must be last)
-    this.app.get("*", (_req, res) => {
+    this.app.use((_req, res) => {
       res.sendFile("index.html", { root: "ui/dist" });
     });
   }
@@ -76,7 +76,7 @@ export class WaterfellServer {
       await this.orchestrator.loadProject(projectId as string);
 
       // Get agent and state to determine role and phase
-      const state = this.orchestrator.getProjectState();
+      const state = await this.orchestrator.getProjectState();
       const agent = state.agents.find((a) => a.name === agentName);
       if (!agent) {
         res.status(404).json({ error: `Agent ${agentName} not found` });

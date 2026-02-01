@@ -1,7 +1,7 @@
 // CreateProjectView component - form to create a new project
 
 import React, { useState } from "react";
-import { useCapnWebApi } from "../api-client";
+import { getCapnWebStub } from "../api-client";
 import { useNavigate } from "../routes";
 import type {
   CreateProjectRequest,
@@ -9,7 +9,7 @@ import type {
 } from "../../../src/api-types";
 
 export function CreateProjectView() {
-  const api = useCapnWebApi();
+  const api = getCapnWebStub();
   const navigate = useNavigate();
 
   const [projectName, setProjectName] = useState("");

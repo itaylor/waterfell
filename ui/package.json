@@ -9,7 +9,7 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@itaylor/react-capnweb": "^0.0.2",
+    "@itaylor/react-capnweb": "^0.0.3",
     "@itaylor/type-router-react": "^1.0.3",
     "capnweb": "^0.4.0",
     "immersed": "^2.0.0",

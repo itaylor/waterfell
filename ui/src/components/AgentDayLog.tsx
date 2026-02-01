@@ -10,10 +10,7 @@ interface AgentDayLogProps {
 }
 
 export function AgentDayLog({ projectId, agentName, day }: AgentDayLogProps) {
-  const logContent = useCapnWeb<string>(
-    (api: any) => api.getAgentDayLog(projectId, agentName, day),
-    [projectId, agentName, day],
-  );
+  const logContent = useCapnWeb("getAgentDayLog", projectId, agentName, day);
 
   if (!logContent) {
     return (

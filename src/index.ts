@@ -28,11 +28,24 @@ async function main() {
         console.log("\nPress Ctrl+C to stop the server");
 
         // Handle graceful shutdown
-        process.on("SIGINT", async () => {
+        const shutdown = async () => {
           console.log("\nShutting down...");
-          await server.stop();
+          try {
+            // Add timeout to prevent hanging
+            await Promise.race([
+              server.stop(),
+              new Promise((_, reject) =>
+                setTimeout(() => reject(new Error("Shutdown timeout")), 5000),
+              ),
+            ]);
+          } catch (err) {
+            console.error("Error during shutdown:", err);
+          }
           process.exit(0);
-        });
+        };
+
+        process.on("SIGINT", shutdown);
+        process.on("SIGTERM", shutdown);
         break;
 
       case "init":
@@ -64,7 +77,7 @@ async function main() {
         await orchestrator.loadProject(loadProjectId);
         const agentName = args[2];
         if (!agentName) {
-          const agents = orchestrator.getActiveAgents();
+          const agents = await orchestrator.getActiveAgents();
           console.log("Active agents:");
           agents.forEach((a) => console.log(`  - ${a.name} (${a.role})`));
           process.exit(0);
@@ -85,7 +98,7 @@ async function main() {
         }
         await orchestrator.initialize();
         await orchestrator.loadProject(runProjectId);
-        const runState = orchestrator.getProjectState();
+        const runState = await orchestrator.getProjectState();
         const agent = runState.agents.find((a) => a.name === runAgentName);
         if (!agent) {
           console.error(`Agent ${runAgentName} not found`);
@@ -130,7 +143,7 @@ async function main() {
         }
         await orchestrator.initialize();
         await orchestrator.loadProject(statusProjectId);
-        const state = orchestrator.getProjectState();
+        const state = await orchestrator.getProjectState();
         console.log(`\nProject: ${state.project_name} (${state.project_id})`);
         console.log(`Phase: ${state.current_phase}`);
         console.log(`Branch: ${state.project_branch}`);
@@ -152,7 +165,7 @@ async function main() {
         }
         await orchestrator.initialize();
         await orchestrator.loadProject(inboxProjectId);
-        const inboxState = orchestrator.getProjectState();
+        const inboxState = await orchestrator.getProjectState();
         const pendingAsks = (inboxState.messages || []).filter(
           (m) => m.to === "BigBoss" && m.status === "pending",
         );
@@ -192,7 +205,7 @@ async function main() {
         await orchestrator.loadProject(replyProjectId);
 
         // Get the original message to know who to reply to
-        const replyState = orchestrator.getProjectState();
+        const replyState = await orchestrator.getProjectState();
         const originalAsk = (replyState.messages || []).find(
           (m) => m.id === replyMessageId,
         );

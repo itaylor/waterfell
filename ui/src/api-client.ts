@@ -5,17 +5,19 @@ import type { BigBossAPI } from "../../src/api-types";
 import { setConnectionStatus } from "./State";
 
 // Determine WebSocket URL based on current location
+// In dev mode, Parcel serves on 3002 but API is on 3001
 const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-const wsHost = window.location.host;
+const isDev = process.env.NODE_ENV !== "production";
+const wsHost = isDev ? "localhost:3001" : window.location.host;
 const wsUrl = `${wsProtocol}//${wsHost}/api/ws`;
 
 console.log("Connecting to WebSocket:", wsUrl);
 
 // Initialize capnweb WebSocket connection
 export const {
-  CapnWebProvider,
   useCapnWeb,
-  useCapnWebApi,
+  useCapnWebQuery,
+  getCapnWebStub,
   close: closeConnection,
   useConnectionState,
 } = initCapnWebSocket<BigBossAPI>(wsUrl, {

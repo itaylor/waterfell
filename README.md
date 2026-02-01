@@ -98,9 +98,15 @@ node dist/index.js status <project-id>
 ## Development
 
 ```bash
-npm run dev    # Watch mode
+npm run dev    # Dev mode: runs server (port 3001) and UI (port 3002) with hot reload
 npm run build  # Build once
 ```
+
+In dev mode:
+- Server runs on `http://localhost:3001` with auto-restart on code changes
+- UI runs on `http://localhost:3002` with Parcel dev server (React dev mode + hot reload)
+- Access the UI at `http://localhost:3002`
+- UI automatically connects to API server at port 3001
 
 ## Status
 

@@ -32,6 +32,7 @@ export interface AgentSession {
 export class AgentRunner {
   private config: AgentRunnerConfig;
   private mcpClient: any = null;
+  private isCleaningUp: boolean = false;
 
   constructor(config?: AgentRunnerConfig) {
     this.config = {
@@ -68,9 +69,19 @@ export class AgentRunner {
   }
 
   async cleanup(): Promise<void> {
+    if (this.isCleaningUp) {
+      return;
+    }
+    this.isCleaningUp = true;
+
     if (this.mcpClient) {
-      await this.mcpClient.close();
-      console.log(`Disconnected from agent-mcp server`);
+      try {
+        await this.mcpClient.close();
+        console.log(`Disconnected from agent-mcp server`);
+      } catch (err) {
+        // Ignore errors during cleanup
+      }
+      this.mcpClient = null;
     }
   }
 

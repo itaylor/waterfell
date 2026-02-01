@@ -30,20 +30,20 @@ export class StateManager {
   }
 
   // Get current state (cached)
-  getState(): ProjectState {
+  async getState(): Promise<ProjectState> {
     if (!this.state) {
-      throw new Error("State not loaded. Call loadState() first.");
+      await this.loadState();
     }
-    return this.state;
+    return this.state!;
   }
 
   // Update state and save
   async updateState(updater: (state: ProjectState) => void): Promise<void> {
     if (!this.state) {
-      throw new Error("State not loaded. Call loadState() first.");
+      await this.loadState();
     }
-    updater(this.state);
-    await this.saveState(this.state);
+    updater(this.state!);
+    await this.saveState(this.state!);
   }
 
   // Log event to events.jsonl
@@ -53,11 +53,11 @@ export class StateManager {
     data: Record<string, unknown>,
   ): Promise<void> {
     if (!this.state) {
-      throw new Error("State not loaded. Call loadState() first.");
+      await this.loadState();
     }
 
     const event: Event = {
-      event_id: this.state.next_event_id,
+      event_id: this.state!.next_event_id,
       timestamp: new Date().toISOString(),
       type,
       actor,
@@ -68,8 +68,8 @@ export class StateManager {
     await fs.appendFile(this.eventsPath, eventLine, "utf-8");
 
     // Increment event counter
-    this.state.next_event_id += 1;
-    await this.saveState(this.state);
+    this.state!.next_event_id += 1;
+    await this.saveState(this.state!);
   }
 
   // Read all events

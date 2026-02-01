@@ -6,10 +6,7 @@ import { Link, useParams, useRoute } from "../routes";
 import type { ProjectListItem } from "../../../src/api-types";
 
 function ProjectListContent() {
-  const projects = useCapnWeb<ProjectListItem[]>(
-    (api) => Promise.resolve(api.listProjects()),
-    [],
-  );
+  const projects = useCapnWeb("listProjects");
 
   const params = useParams();
   const currentProjectId = "projectId" in params ? params.projectId : null;

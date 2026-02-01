@@ -100,7 +100,7 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
       inputSchema: teammatesParams,
       execute: async () => {
         await orchestrator.loadProject(projectId);
-        const agents = orchestrator.getActiveAgents();
+        const agents = await orchestrator.getActiveAgents();
 
         const formatted = agents.map((a) => {
           let status = `${a.name} (${a.role})`;

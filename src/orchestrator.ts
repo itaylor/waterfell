@@ -74,11 +74,11 @@ export class Orchestrator {
   }
 
   // Get current project state
-  getProjectState(): ProjectState {
+  async getProjectState(): Promise<ProjectState> {
     if (!this.stateManager) {
       throw new Error("No project loaded");
     }
-    return this.stateManager.getState();
+    return await this.stateManager.getState();
   }
 
   // Generate agent context for an agent
@@ -93,7 +93,7 @@ export class Orchestrator {
       throw new Error("Orchestrator not fully initialized");
     }
 
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
     const agent = state.agents.find((a) => a.name === agentName);
     if (!agent) {
       throw new Error(`Agent ${agentName} not found`);
@@ -121,7 +121,7 @@ export class Orchestrator {
       throw new Error("Orchestrator not initialized");
     }
 
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
     const roleDef = this.roles.roles.find((r) => r.id === roleId);
     if (!roleDef) {
       throw new Error(`Role ${roleId} not found`);
@@ -174,7 +174,7 @@ export class Orchestrator {
       throw new Error("No project loaded");
     }
 
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
 
     // Generate task ID
     const taskId = this.generateTaskId(state);
@@ -359,7 +359,7 @@ export class Orchestrator {
       throw new Error("Orchestrator not initialized");
     }
 
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
     const contract = state.phase_contracts.find((pc) => pc.phase === phase);
     if (!contract) {
       throw new Error(`Phase ${phase} not found`);
@@ -402,7 +402,7 @@ export class Orchestrator {
       throw new Error("Orchestrator not initialized");
     }
 
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
     const contract = state.phase_contracts.find((pc) => pc.phase === phase);
     if (!contract) {
       throw new Error(`Phase ${phase} not found`);
@@ -452,9 +452,9 @@ export class Orchestrator {
 
     await this.stateManager.logEvent("day_ended", agentName, {
       agent_name: agentName,
-      new_day: this.stateManager
-        .getState()
-        .agents.find((a) => a.name === agentName)!.day,
+      new_day: (await this.stateManager.getState()).agents.find(
+        (a) => a.name === agentName,
+      )!.day,
     });
 
     console.log(`Agent ${agentName} day incremented`);
@@ -487,7 +487,7 @@ export class Orchestrator {
       throw new Error("No project loaded");
     }
 
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
 
     // Verify from agent exists
     const agent = state.agents.find((a) => a.name === fromAgent);
@@ -557,7 +557,7 @@ export class Orchestrator {
       throw new Error("No project loaded");
     }
 
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
 
     // Verify from agent exists (or is BigBoss)
     if (fromAgent !== "BigBoss") {
@@ -678,20 +678,23 @@ export class Orchestrator {
   }
 
   // Get list of active agents
-  getActiveAgents(): AgentRecord[] {
+  async getActiveAgents(): Promise<AgentRecord[]> {
     if (!this.stateManager) {
       throw new Error("No project loaded");
     }
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
     return state.agents.filter((a) => a.status === "active");
   }
 
   // Get list of tasks
-  getTasks(filter?: { status?: TaskStatus; assignee?: string }): TaskRecord[] {
+  async getTasks(filter?: {
+    status?: TaskStatus;
+    assignee?: string;
+  }): Promise<TaskRecord[]> {
     if (!this.stateManager) {
       throw new Error("No project loaded");
     }
-    const state = this.stateManager.getState();
+    const state = await this.stateManager.getState();
     let tasks = state.tasks;
 
     if (filter?.status) {

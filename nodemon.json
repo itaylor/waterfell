@@ -1,0 +1,10 @@
+{
+  "watch": ["dist"],
+  "ignore": ["ui/dist", "ui/.parcel-cache"],
+  "delay": 2500,
+  "signal": "SIGTERM",
+  "ignoreRoot": [".git"],
+  "events": {
+    "restart": "clear"
+  }
+}

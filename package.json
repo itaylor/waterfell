@@ -6,7 +6,10 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
-    "dev": "tsc --watch",
+    "build:watch": "tsc --watch",
+    "dev": "npm run build && concurrently --kill-others --names \"SERVER,UI\" --prefix-colors \"blue,magenta\" \"npm run dev:server\" \"npm run dev:ui\"",
+    "dev:server": "concurrently --kill-others \"npm run build:watch\" \"sleep 2 && nodemon dist/index.js start-server 3001\"",
+    "dev:ui": "cd ui && npm run dev",
     "start": "node dist/index.js",
     "clean": "rm -rf dist"
   },
@@ -35,6 +38,8 @@
     "@types/express": "^5.0.6",
     "@types/node": "^22.10.2",
     "@types/ws": "^8.5.13",
+    "concurrently": "^9.2.1",
+    "nodemon": "^3.1.11",
     "typescript": "^5.7.2"
   }
 }

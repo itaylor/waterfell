@@ -1,7 +1,7 @@
 // PendingMessages component - displays pending asks for Big Boss
 
 import { Suspense, useState } from "react";
-import { useCapnWeb, useCapnWebApi } from "../api-client";
+import { useCapnWeb, getCapnWebStub } from "../api-client";
 import { triggerRefresh } from "../State";
 import type { PendingMessage } from "../../../src/api-types";
 
@@ -10,11 +10,8 @@ interface PendingMessagesProps {
 }
 
 function PendingMessagesContent({ projectId }: PendingMessagesProps) {
-  const api = useCapnWebApi();
-  const messages = useCapnWeb<PendingMessage[]>(
-    (api: any) => api.getPendingMessages(projectId),
-    [projectId],
-  );
+  const api = getCapnWebStub();
+  const messages = useCapnWeb("getPendingMessages", projectId);
 
   const [expandedMessage, setExpandedMessage] = useState<string | null>(null);
   const [replyText, setReplyText] = useState<Record<string, string>>({});
@@ -110,10 +107,7 @@ function MessageDetail({
   onSend,
   loading,
 }: MessageDetailProps) {
-  const content = useCapnWeb<string>(
-    (api: any) => api.getMessageContent(projectId, messageId),
-    [projectId, messageId],
-  );
+  const content = useCapnWeb("getMessageContent", projectId, messageId);
 
   if (!content) {
     return <div className="loading">Loading message...</div>;

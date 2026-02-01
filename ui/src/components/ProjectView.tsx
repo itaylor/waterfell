@@ -32,13 +32,12 @@ interface ProjectViewContentProps {
 }
 
 function ProjectViewContent({ projectId }: ProjectViewContentProps) {
-  const state = useCapnWeb<ProjectState>(
-    (api: any) => api.getProjectState(projectId),
-    [projectId],
-  );
+  const state = useCapnWeb("getProjectState", projectId);
 
   const params = useParams();
   const navigate = useNavigate();
+  // Determine selected tab from route
+  const route = useRoute();
 
   if (!state) {
     return <div className="loading">Loading project...</div>;
@@ -53,8 +52,6 @@ function ProjectViewContent({ projectId }: ProjectViewContentProps) {
 
   const activeAgents = sortedAgents.filter((a) => a.status === "active");
 
-  // Determine selected tab from route
-  const route = useRoute();
   const selectedKey =
     "agentName" in params
       ? params.agentName

@@ -1,6 +1,6 @@
 // Main App component using type-router-react and immersed
 
-import { CapnWebProvider, useConnectionState } from "./api-client";
+import { useConnectionState } from "./api-client";
 import { RouterProvider, ActiveView } from "./routes";
 import { ProjectList } from "./components/ProjectList";
 import "./styles.css";
@@ -53,10 +53,8 @@ function AppContent() {
 
 export function App() {
   return (
-    <CapnWebProvider>
-      <RouterProvider>
-        <AppContent />
-      </RouterProvider>
-    </CapnWebProvider>
+    <RouterProvider>
+      <AppContent />
+    </RouterProvider>
   );
 }
