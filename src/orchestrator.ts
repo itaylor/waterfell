@@ -785,9 +785,6 @@ export class Orchestrator {
       toolPolicy: this.toolPolicy,
     });
 
-    // Prepare day log path
-    const dayLogPath = `projects/${state.project_id}/logs/agents/${agentName}/day-${String(agent.day).padStart(3, "0")}.md`;
-
     // Run agent session
     const output = await this.agentRunner.runAgent({
       agentName: agentName,
@@ -797,7 +794,6 @@ export class Orchestrator {
       allowedTools: allowedToolNames,
       projectId: state.project_id,
       agentDay: agent.day,
-      dayLogPath,
     });
 
     return output;

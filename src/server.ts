@@ -10,6 +10,7 @@ import { AgentRunner } from "./agent-runner.js";
 import { createCoordinationTools } from "./coordination-tools.js";
 import { filterToolsByPolicy } from "./tool-filter.js";
 import { BigBossAPIServer } from "./api-server.js";
+import type { BigBossUINotifications } from "./api-types.js";
 
 export interface ServerConfig {
   port: number;
@@ -117,8 +118,20 @@ export class WaterfellServer {
         toolPolicy,
       });
 
-      // Prepare day log path
-      const dayLogPath = `projects/${projectId}/logs/agents/${agentName}/day-${String(agent.day).padStart(3, "0")}.md`;
+      // Get transcript update callback from API server
+      const onTranscriptUpdate = this.apiServer
+        ? (metadata: any) => {
+            if (this.apiServer) {
+              const callback = this.apiServer.getTranscriptUpdateCallback();
+              callback(
+                projectId as string,
+                agentName as string,
+                agent.day,
+                metadata,
+              );
+            }
+          }
+        : undefined;
 
       // Run agent session with filtered tools
       const output = await this.agentRunner.runAgent({
@@ -129,7 +142,7 @@ export class WaterfellServer {
         allowedTools: allowedToolNames,
         projectId: projectId as string,
         agentDay: agent.day,
-        dayLogPath,
+        onTranscriptUpdate,
       });
 
       res.json({
@@ -175,11 +188,19 @@ export class WaterfellServer {
     this.wss.on("connection", (ws) => {
       console.log("WebSocket client connected");
 
-      // Create RPC session with our API server using capnweb helper
-      newWebSocketRpcSession(ws as any, this.apiServer!);
+      // Create bidirectional RPC session
+      // The session returns a stub we can use to call methods on the UI
+      const uiStub = newWebSocketRpcSession(ws as any, this.apiServer!);
+
+      // Set the UI notifications stub so the server can push updates
+      this.apiServer!.setUINotifications(
+        uiStub as unknown as BigBossUINotifications,
+      );
 
       ws.on("close", () => {
         console.log("WebSocket client disconnected");
+        // Clear UI notifications on disconnect
+        this.apiServer!.setUINotifications(null as any);
       });
 
       ws.on("error", (err) => {

@@ -1,6 +1,7 @@
 // API types for capnweb interface between server and Big Boss UI
 
 import type { ProjectState, MessageRecord } from "./types.js";
+import type { TranscriptMetadata } from "./transcript-manager.js";
 
 // Main API interface exposed to UI
 export interface BigBossAPI {
@@ -36,9 +37,36 @@ export interface BigBossAPI {
     day: number,
   ): Promise<string>;
 
+  // Transcript management
+  getTranscriptMetadata(
+    projectId: string,
+    agentName: string,
+    day: number,
+  ): Promise<TranscriptMetadata>;
+  getTranscriptContent(
+    projectId: string,
+    agentName: string,
+    day: number,
+    contentFiles: string[],
+  ): Promise<Record<string, string>>;
+
   // State subscriptions (for live updates)
   subscribeToProject(projectId: string): Promise<void>;
   unsubscribeFromProject(projectId: string): Promise<void>;
+}
+
+// UI notification interface (implemented by UI, called by server)
+export interface BigBossUINotifications {
+  // Called when a transcript is updated
+  onTranscriptUpdate(
+    projectId: string,
+    agentName: string,
+    day: number,
+    metadata: TranscriptMetadata,
+  ): Promise<void>;
+
+  // Called when project state changes
+  onProjectStateUpdate(projectId: string, state: ProjectState): Promise<void>;
 }
 
 // UI -> Server request/response types
@@ -99,6 +127,12 @@ export interface AgentActivityEvent {
   day: number;
   activity: string;
 }
+
+// Transcript types (re-export for convenience)
+export type {
+  TranscriptMetadata,
+  TranscriptEntry,
+} from "./transcript-manager.js";
 
 // Workspace configuration types
 

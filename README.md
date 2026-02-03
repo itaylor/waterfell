@@ -125,7 +125,8 @@ Implemented:
 - ✅ **Tool policy enforcement** (role/phase-based filtering)
 - ✅ **Coordination tools**: ask, tell, teammates, hire_team_member, assign_task, mark_task_complete, end_the_day
 - ✅ **File operation tools** via agent-mcp (list_dir, read_file, create_file, apply_patch, etc.)
-- ✅ **Day logging** - full conversation logs written to markdown
+- ✅ **Structured transcript logging** - TOML metadata with separate content files for streamability and resume support
+- ✅ **Real-time transcript streaming** - WebSocket push notifications to UI via capnweb
 - ✅ **Message system** - ask/tell with agent blocking on pending asks
 - ✅ **Big Boss UI** - React app with capnweb WebSocket communication
 
@@ -167,3 +168,4 @@ Next steps:
 - Agent-to-agent communication (delivering tells to active sessions)
 - Summary generation on end_the_day
 - Phase contract declaration and transitions
+- UI components for viewing structured transcripts

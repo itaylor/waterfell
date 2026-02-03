@@ -1,8 +1,13 @@
 // Capnweb API client setup for Big Boss UI
 
 import { initCapnWebSocket } from "@itaylor/react-capnweb/websocket";
-import type { BigBossAPI } from "../../src/api-types";
-import { setConnectionStatus } from "./State";
+import type {
+  BigBossAPI,
+  BigBossUINotifications,
+  TranscriptMetadata,
+} from "../../src/api-types";
+import { setConnectionStatus, setTranscriptMetadata } from "./State";
+import type { ProjectState } from "../../src/types";
 
 // Determine WebSocket URL based on current location
 // In dev mode, Parcel serves on 3002 but API is on 3001
@@ -13,6 +18,27 @@ const wsUrl = `${wsProtocol}//${wsHost}/api/ws`;
 
 console.log("Connecting to WebSocket:", wsUrl);
 
+// Implement UI notifications interface for server->client calls
+const uiNotifications: BigBossUINotifications = {
+  async onTranscriptUpdate(
+    projectId: string,
+    agentName: string,
+    day: number,
+    metadata: TranscriptMetadata,
+  ): Promise<void> {
+    console.log(`Transcript update: ${projectId} / ${agentName} / day ${day}`);
+    setTranscriptMetadata(projectId, agentName, day, metadata);
+  },
+
+  async onProjectStateUpdate(
+    projectId: string,
+    _state: ProjectState,
+  ): Promise<void> {
+    console.log(`Project state update: ${projectId}`);
+    // Could trigger a refresh or update local state
+  },
+};
+
 // Initialize capnweb WebSocket connection
 export const {
   useCapnWeb,
@@ -21,6 +47,7 @@ export const {
   close: closeConnection,
   useConnectionState,
 } = initCapnWebSocket<BigBossAPI>(wsUrl, {
+  localMain: uiNotifications,
   timeout: 10000,
   retries: 10,
   backoffStrategy: (retryCount: number) => {

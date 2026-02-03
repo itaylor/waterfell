@@ -5,7 +5,7 @@ import { useCapnWeb } from "../api-client";
 import { useParams, useNavigate, useRoute } from "../routes";
 import type { ProjectState } from "../../../src/types";
 import { PendingMessages } from "./PendingMessages";
-import { AgentDayLog } from "./AgentDayLog";
+import { AgentTranscriptView } from "./AgentTranscriptView";
 import { Tabs, TabList, Tab, TabPanel } from "react-aria-components";
 
 export function ProjectView() {
@@ -117,7 +117,7 @@ function ProjectViewContent({ projectId }: ProjectViewContentProps) {
             <Suspense
               fallback={<div className="loading">Loading agent log...</div>}
             >
-              <AgentDayLog
+              <AgentTranscriptView
                 projectId={projectId}
                 agentName={agent.name}
                 day={agent.day}

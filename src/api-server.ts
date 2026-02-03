@@ -7,6 +7,7 @@ import { execSync } from "child_process";
 import { Orchestrator } from "./orchestrator.js";
 import type {
   BigBossAPI,
+  BigBossUINotifications,
   ProjectListItem,
   CreateProjectRequest,
   CreateProjectResult,
@@ -16,8 +17,10 @@ import type {
   RepoInfo,
   AddRepoRequest,
   CloneRepoResult,
+  TranscriptMetadata,
 } from "./api-types.js";
 import * as TOML from "@iarna/toml";
+import { TranscriptManager } from "./transcript-manager.js";
 
 function logError<T extends (...args: any[]) => Promise<any>>(fn: T): T {
   return (async (...args: any[]) => {
@@ -34,11 +37,40 @@ function logError<T extends (...args: any[]) => Promise<any>>(fn: T): T {
 export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
   private orchestrator: Orchestrator;
   private waterfellRoot: string;
+  private uiNotifications: BigBossUINotifications | null = null;
 
   constructor(waterfellRoot: string, orchestrator: Orchestrator) {
     super();
     this.waterfellRoot = waterfellRoot;
     this.orchestrator = orchestrator;
+  }
+
+  // Set the UI notifications stub for server->client calls
+  setUINotifications(ui: BigBossUINotifications) {
+    this.uiNotifications = ui;
+  }
+
+  // Get callback for transcript updates
+  getTranscriptUpdateCallback() {
+    return async (
+      projectId: string,
+      agentName: string,
+      day: number,
+      metadata: TranscriptMetadata,
+    ) => {
+      if (this.uiNotifications) {
+        try {
+          await this.uiNotifications.onTranscriptUpdate(
+            projectId,
+            agentName,
+            day,
+            metadata,
+          );
+        } catch (error) {
+          console.error("Error sending transcript update to UI:", error);
+        }
+      }
+    };
   }
 
   async listProjects(): Promise<ProjectListItem[]> {
@@ -478,6 +510,52 @@ You may now continue with your task.`
         // Return empty string if log doesn't exist yet
         return "";
       }
+    })();
+  }
+
+  async getTranscriptMetadata(
+    projectId: string,
+    agentName: string,
+    day: number,
+  ): Promise<TranscriptMetadata> {
+    return logError(async () => {
+      const dayStr = String(day).padStart(3, "0");
+      const transcriptDir = path.join(
+        this.waterfellRoot,
+        "projects",
+        projectId,
+        "logs",
+        "agents",
+        agentName,
+        `day-${dayStr}`,
+      );
+
+      return await TranscriptManager.load(transcriptDir);
+    })();
+  }
+
+  async getTranscriptContent(
+    projectId: string,
+    agentName: string,
+    day: number,
+    contentFiles: string[],
+  ): Promise<Record<string, string>> {
+    return logError(async () => {
+      const dayStr = String(day).padStart(3, "0");
+      const transcriptDir = path.join(
+        this.waterfellRoot,
+        "projects",
+        projectId,
+        "logs",
+        "agents",
+        agentName,
+        `day-${dayStr}`,
+      );
+
+      return await TranscriptManager.readContentFiles(
+        transcriptDir,
+        contentFiles,
+      );
     })();
   }
 

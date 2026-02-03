@@ -375,7 +375,20 @@ waterfell/
       logs/
         agents/
           Alice#1/
+            day-001/
+              transcript.toml    # Structured conversation metadata
+              0001-um.md         # Individual content files (4-digit + type code)
+              0002-ar.md
+              0003-tc.md
+              0004-tr.md
+              ...
+            day-002/
+              transcript.toml
+              0001-um.md
+              ...
             summaries/
+              day-001.md
+              day-002.md
         orchestrator/
 
       events.jsonl
@@ -806,6 +819,84 @@ No deletion.
 * Size bounded by available context and memory hierarchy
 
 ---
+
+### A.6.1 Agent Transcript Structure
+
+Agent conversation transcripts are stored in a structured format that separates metadata from content:
+
+```
+projects/<project_id>/logs/agents/<agent_name>/day-<NNN>/
+  transcript.toml          # Metadata and structure (append-only)
+  0001-um.md              # Content file for first entry (user message)
+  0002-ar.md              # Content file for second entry (assistant response)
+  0003-tc.md              # Tool call
+  0004-tr.md              # Tool result
+  ...
+```
+
+**Filename format:** `<NNNN>-<TT>.md`
+- `NNNN`: 4-digit zero-padded sequence number (0001, 0002, etc.)
+- `TT`: Two-character type code
+
+**Type Codes:**
+
+| Code | Type              | Description                           |
+|------|-------------------|---------------------------------------|
+| `um` | user              | User message/input                    |
+| `ar` | assistant_text    | Assistant response (text output)      |
+| `at` | assistant_thinking| Assistant internal reasoning/context  |
+| `tc` | tool_call         | Tool invocation with arguments        |
+| `tr` | tool_result       | Tool execution result                 |
+| `er` | error             | Error message or exception            |
+
+**transcript.toml format:**
+
+```toml
+version = 1
+agent_name = "Morgan#1"
+agent_day = 1
+project_id = "P-2026-001"
+started_at = "2024-01-15T10:30:00Z"
+completed_at = "2024-01-15T11:45:00Z"  # Optional, set when day ends
+
+[[entries]]
+type = "user"                # user | assistant_text | assistant_thinking | tool_call | tool_result | error
+timestamp = "2024-01-15T10:30:00Z"
+content_file = "0001-um.md"
+turn = 1                     # Optional turn number
+
+[[entries]]
+type = "assistant_text"
+timestamp = "2024-01-15T10:30:15Z"
+content_file = "0002-ar.md"
+turn = 1
+
+[[entries]]
+type = "tool_call"
+timestamp = "2024-01-15T10:30:15Z"
+tool_name = "read_file"      # Optional tool name for tool_call/tool_result types
+content_file = "0003-tc.md"
+turn = 1
+
+[[entries]]
+type = "tool_result"
+timestamp = "2024-01-15T10:30:16Z"
+tool_name = "read_file"
+content_file = "0004-tr.md"
+turn = 1
+```
+
+**Benefits:**
+- Append-only TOML enables real-time streaming to UI via WebSocket
+- Separate content files allow for resuming conversations
+- Structured metadata makes conversation analysis possible
+- Content files are individually readable markdown
+- Supports incremental loading (metadata first, content on demand)
+
+**Real-time updates:**
+- Each time an entry is added, the full transcript.toml is sent to UI via WebSocket
+- UI uses immersed-react to manage transcript state
+- UI can fetch individual content files on demand via RPC
 
 ## A.7 File Hierarchy Constants (Orchestrator-Owned)
 

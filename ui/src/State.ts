@@ -1,6 +1,7 @@
 // Application state management using immersed-react
 
 import { init } from "immersed-react";
+import type { TranscriptMetadata } from "../../src/api-types";
 
 // Define the application state type
 export type AppState = {
@@ -11,7 +12,23 @@ export type AppState = {
   refreshCounter: number;
 
   // WebSocket connection status
-  connectionStatus: "connecting" | "connected" | "disconnected" | "reconnecting";
+  connectionStatus:
+    | "connecting"
+    | "connected"
+    | "disconnected"
+    | "reconnecting";
+
+  // Transcript metadata indexed by: projectId -> agentName -> day -> metadata
+  transcripts: Record<
+    string,
+    Record<string, Record<number, TranscriptMetadata>>
+  >;
+
+  // Transcript content files indexed by: projectId -> agentName -> day -> contentFile -> content
+  transcriptContent: Record<
+    string,
+    Record<string, Record<number, Record<string, string>>>
+  >;
 };
 
 // Initial state
@@ -19,6 +36,8 @@ const initialState: AppState = {
   selectedProjectId: null,
   refreshCounter: 0,
   connectionStatus: "connecting",
+  transcripts: {},
+  transcriptContent: {},
 };
 
 // Initialize immersed with our state type
@@ -46,10 +65,49 @@ export const triggerRefresh = () => {
   });
 };
 
-export const setConnectionStatus = (
-  status: AppState["connectionStatus"]
-) => {
+export const setConnectionStatus = (status: AppState["connectionStatus"]) => {
   update((state) => {
     state.connectionStatus = status;
+  });
+};
+
+// Transcript state updates
+export const setTranscriptMetadata = (
+  projectId: string,
+  agentName: string,
+  day: number,
+  metadata: TranscriptMetadata,
+) => {
+  update((state) => {
+    if (!state.transcripts[projectId]) {
+      state.transcripts[projectId] = {};
+    }
+    if (!state.transcripts[projectId][agentName]) {
+      state.transcripts[projectId][agentName] = {};
+    }
+    state.transcripts[projectId][agentName][day] = metadata;
+  });
+};
+
+export const setTranscriptContent = (
+  projectId: string,
+  agentName: string,
+  day: number,
+  contentFiles: Record<string, string>,
+) => {
+  update((state) => {
+    if (!state.transcriptContent[projectId]) {
+      state.transcriptContent[projectId] = {};
+    }
+    if (!state.transcriptContent[projectId][agentName]) {
+      state.transcriptContent[projectId][agentName] = {};
+    }
+    if (!state.transcriptContent[projectId][agentName][day]) {
+      state.transcriptContent[projectId][agentName][day] = {};
+    }
+    Object.assign(
+      state.transcriptContent[projectId][agentName][day],
+      contentFiles,
+    );
   });
 };

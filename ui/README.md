@@ -5,7 +5,8 @@ React-based user interface for managing Waterfell projects and interacting with 
 ## Features
 
 - **Project Management** - Create and monitor multiple projects
-- **Agent Monitoring** - View real-time agent activity and day logs
+- **Agent Monitoring** - View real-time agent activity and structured transcripts
+- **Real-time Transcript Updates** - WebSocket push notifications for live agent activity
 - **Message Inbox** - Answer questions from agents to unblock them
 - **Project Overview** - See phase status, tasks, and team composition
 - **Routed Tabs** - Each agent tab has its own URL for bookmarking/sharing
@@ -93,6 +94,10 @@ export type AppState = {
   selectedProjectId: string | null;
   refreshCounter: number;
   connectionStatus: "connecting" | "connected" | "disconnected" | "reconnecting";
+  // Transcript metadata indexed by: projectId -> agentName -> day -> metadata
+  transcripts: Record<string, Record<string, Record<number, TranscriptMetadata>>>;
+  // Transcript content files indexed by: projectId -> agentName -> day -> contentFile -> content
+  transcriptContent: Record<string, Record<string, Record<number, Record<string, string>>>>;
 };
 
 export const { useSelector, update } = init<AppState>(initialState);
@@ -115,8 +120,30 @@ update((state) => {
 The UI communicates with the Waterfell server via WebSocket using capnweb RPC:
 
 - **WebSocket endpoint**: `ws://localhost:3001/api/ws`
-- **Protocol**: Capnweb RPC over WebSocket
+- **Protocol**: Capnweb RPC over WebSocket (bidirectional)
 - **API**: See `../src/api-types.ts` for interface definitions
+
+**Bidirectional RPC:**
+
+The capnweb connection supports server->client calls via the `localMain` option:
+
+```typescript
+const uiNotifications: BigBossUINotifications = {
+  async onTranscriptUpdate(projectId, agentName, day, metadata) {
+    setTranscriptMetadata(projectId, agentName, day, metadata);
+  },
+  async onProjectStateUpdate(projectId, state) {
+    // Handle state updates
+  },
+};
+
+initCapnWebSocket<BigBossAPI>(wsUrl, {
+  localMain: uiNotifications,
+  // ... other options
+});
+```
+
+This enables real-time push notifications from the server, such as transcript updates as agents work.
 
 Connection status is automatically synced to immersed state.
 
@@ -128,7 +155,8 @@ Connection status is automatically synced to immersed state.
 - **ProjectList.tsx** - Left rail project selector with routing
 - **ProjectView.tsx** - Project details with routed tabs using react-aria-components
 - **PendingMessages.tsx** - Big Boss inbox for agent questions
-- **AgentDayLog.tsx** - Display agent conversation logs
+- **AgentTranscriptView.tsx** - Structured transcript viewer with real-time updates
+- **AgentDayLog.tsx** - Legacy markdown log viewer (deprecated)
 - **CreateProjectView.tsx** - New project creation form
 - **SettingsView.tsx** - Application settings
 
@@ -156,7 +184,9 @@ import { Tabs, TabList, Tab, TabPanel } from "react-aria-components";
 
 ### Data Fetching
 
-Uses React Suspense with `useCapnWeb` hook for data fetching:
+Uses React Suspense with `useCapnWeb` and `useCapnWebQuery` hooks for data fetching:
+
+**`useCapnWeb` - For initial data loading:**
 
 ```typescript
 const projects = useCapnWeb(
@@ -165,10 +195,30 @@ const projects = useCapnWeb(
 );
 ```
 
-The hook automatically:
-- Suspends during loading
-- Caches results
-- Re-fetches on dependency changes
+**`useCapnWebQuery` - For conditional/lazy loading:**
+
+```typescript
+const contentResult = useCapnWebQuery(
+  missingFiles.length > 0
+    ? ["getTranscriptContent", projectId, agentName, day, missingFiles]
+    : null
+);
+```
+
+The hooks automatically:
+- Suspend during loading
+- Cache results
+- Re-fetch on dependency changes
+
+### Transcript Data Flow
+
+1. **Server pushes metadata updates** via WebSocket when transcript entries are added
+2. **UI updates global state** via `onTranscriptUpdate` callback
+3. **Component re-renders** using `useSelector` to read transcript metadata
+4. **Missing content fetched** on-demand using `useCapnWebQuery`
+5. **Content cached** in global state for subsequent renders
+
+This pattern enables real-time updates while only fetching content files as needed.
 
 ## Directory Structure
 
@@ -179,13 +229,14 @@ ui/
 │   ├── App.tsx             # Main app component
 │   ├── routes.tsx          # Route definitions (type-router-react)
 │   ├── State.ts            # Application state (immersed-react)
-│   ├── api-client.ts       # Capnweb client setup
+│   ├── api-client.ts       # Capnweb client setup (with localMain)
 │   ├── styles.css          # Global styles
 │   └── components/         # React components
 │       ├── ProjectList.tsx
 │       ├── ProjectView.tsx
 │       ├── PendingMessages.tsx
-│       ├── AgentDayLog.tsx
+│       ├── AgentTranscriptView.tsx  # Structured transcript viewer
+│       ├── AgentDayLog.tsx          # Legacy log viewer
 │       ├── CreateProjectView.tsx
 │       └── SettingsView.tsx
 ├── dist/                   # Build output
@@ -290,3 +341,24 @@ No separate deployment needed - just build and restart the server.
 4. **Leverage TypeScript** - Routes and state are fully typed
 5. **React Aria for components** - Accessible and well-tested
 6. **Suspense for async data** - Cleaner than loading states everywhere
+7. **Real-time updates via localMain** - Server can push updates to UI state
+8. **Fetch on demand** - Use `useCapnWebQuery` for conditional/lazy data loading
+
+## Agent Transcript Architecture
+
+Agent conversations are stored in a structured format:
+
+**Server-side:**
+- `transcript.toml` - Metadata (append-only, updated in real-time)
+- `001.md`, `002.md`, etc. - Individual content files
+
+**UI-side:**
+- Global state stores transcript metadata (pushed via WebSocket)
+- Content files fetched on-demand and cached
+- Component re-renders automatically when metadata updates
+
+**Benefits:**
+- Real-time updates as agent works
+- Incremental loading (metadata first, content on demand)
+- Resume support for long-running conversations
+- Human-readable individual content files

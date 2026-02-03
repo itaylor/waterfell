@@ -4,10 +4,10 @@ import { ollama, generateText } from "ai-sdk-ollama";
 import { createMCPClient } from "@ai-sdk/mcp";
 import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import * as path from "path";
-import * as fs from "fs/promises";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import { filterTools } from "./tool-filter.js";
+import { TranscriptManager, TranscriptMetadata } from "./transcript-manager.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -25,8 +25,8 @@ export interface AgentSession {
   allowedTools?: string[];
   projectId: string;
   agentDay: number;
-  dayLogPath: string;
   maxTurns?: number;
+  onTranscriptUpdate?: (metadata: TranscriptMetadata) => void;
 }
 
 export class AgentRunner {
@@ -94,15 +94,20 @@ export class AgentRunner {
       session.initialMessage || "Begin working on your assigned task.";
     const maxTurns = session.maxTurns || 50;
 
-    // Initialize conversation log
-    const conversationLog: string[] = [];
-    conversationLog.push(
-      `# Agent Day Log: ${session.agentName} - Day ${session.agentDay}\n`,
+    // Initialize transcript manager
+    const transcript = new TranscriptManager(
+      session.projectId,
+      session.agentName,
+      session.agentDay,
+      session.onTranscriptUpdate,
     );
-    conversationLog.push(`Project: ${session.projectId}\n`);
-    conversationLog.push(`Started: ${new Date().toISOString()}\n\n`);
-    conversationLog.push(`## Initial Context\n\n${session.agentContext}\n\n`);
-    conversationLog.push(`## Conversation\n\n`);
+    await transcript.initialize();
+
+    // Add initial context to transcript
+    await transcript.addEntry(
+      "assistant_thinking",
+      `# Agent Context\n\n${session.agentContext}`,
+    );
 
     // TODO: should this should be controlled as config at the workspace level?
     // Or maybe at the repo level?
@@ -146,7 +151,7 @@ export class AgentRunner {
 
       // Add initial user message
       messages.push({ role: "user", content: initialMessage });
-      conversationLog.push(`### Turn 1 - User\n\n${initialMessage}\n\n`);
+      await transcript.addEntry("user", initialMessage, { turn: 1 });
 
       while (shouldContinue && turnCount < maxTurns) {
         turnCount++;
@@ -163,15 +168,17 @@ export class AgentRunner {
         } catch (error: any) {
           // Tool call parsing error - add error to conversation and retry
           console.error(`  Tool call error: ${error.message}`);
-          conversationLog.push(
-            `### Turn ${turnCount} - Error\n\n**Tool call failed:** ${error.message}\n\n`,
-          );
+
+          const errorContent = `**Tool call failed:** ${error.message}`;
+          await transcript.addEntry("error", errorContent, { turn: turnCount });
 
           // Add error as user message so LLM can retry
+          const retryMessage = `ERROR: Your previous tool call failed with: ${error.message}\n\nPlease try again. Make sure to provide ONLY valid JSON for tool arguments, with no extra text before or after the JSON.`;
           messages.push({
             role: "user",
-            content: `ERROR: Your previous tool call failed with: ${error.message}\n\nPlease try again. Make sure to provide ONLY valid JSON for tool arguments, with no extra text before or after the JSON.`,
+            content: retryMessage,
           });
+          await transcript.addEntry("user", retryMessage, { turn: turnCount });
 
           // Continue to next turn to let LLM retry
           continue;
@@ -196,53 +203,53 @@ export class AgentRunner {
         }
 
         // Log assistant response
-        conversationLog.push(`### Turn ${turnCount} - Assistant\n\n`);
-
         if (result.text) {
-          conversationLog.push(`**Text:** ${result.text}\n\n`);
+          await transcript.addEntry("assistant_text", result.text, {
+            turn: turnCount,
+          });
           finalOutput = result.text;
         }
 
         // Log tool calls
         if (result.toolCalls && result.toolCalls.length > 0) {
-          conversationLog.push(`**Tool Calls:**\n\n`);
-
           for (const toolCall of result.toolCalls) {
             const tc = toolCall as any;
 
             // Check if tool call is invalid
             if (tc.invalid === true) {
-              conversationLog.push(`- \`${tc.toolName}\` **[INVALID]**\n`);
-              conversationLog.push(
-                `  Error: ${tc.error?.message || "Unknown error"}\n`,
-              );
+              const errorContent = `**Invalid tool call:** \`${tc.toolName}\`\n\nError: ${tc.error?.message || "Unknown error"}`;
+              await transcript.addEntry("error", errorContent, {
+                turn: turnCount,
+                tool_name: tc.toolName,
+              });
               console.log(`  Warning: Invalid tool call for ${tc.toolName}`);
               continue;
             }
 
-            conversationLog.push(`- \`${tc.toolName}\``);
             // AI SDK uses 'input' for arguments
             const args = tc.input;
-            conversationLog.push(`\n  Args: \`${JSON.stringify(args)}\`\n`);
+            const toolCallContent = `# Tool Call: ${tc.toolName}\n\n## Arguments\n\n\`\`\`json\n${JSON.stringify(args, null, 2)}\n\`\`\``;
+            await transcript.addEntry("tool_call", toolCallContent, {
+              turn: turnCount,
+              tool_name: tc.toolName,
+            });
 
             if (tc.toolName === "end_the_day") {
               shouldContinue = false;
-              conversationLog.push(`  → Ending day\n`);
             }
           }
-          conversationLog.push(`\n`);
 
           // Log tool results
           if (result.toolResults && result.toolResults.length > 0) {
-            conversationLog.push(`**Tool Results:**\n\n`);
             for (const toolResult of result.toolResults) {
               const tr = toolResult as any;
-              conversationLog.push(`- \`${tr.toolName}\`:\n`);
               // AI SDK uses 'output' for results
               const resultData = tr.output;
-              conversationLog.push(
-                `  \`\`\`\n${JSON.stringify(resultData, null, 2)}\n  \`\`\`\n\n`,
-              );
+              const toolResultContent = `# Tool Result: ${tr.toolName}\n\n\`\`\`json\n${JSON.stringify(resultData, null, 2)}\n\`\`\``;
+              await transcript.addEntry("tool_result", toolResultContent, {
+                turn: turnCount,
+                tool_name: tr.toolName,
+              });
             }
           }
 
@@ -274,48 +281,34 @@ export class AgentRunner {
             content: result.text || "",
           });
           shouldContinue = false;
-          conversationLog.push(`*No tool calls - conversation complete*\n\n`);
         }
-
-        // Write log after each turn so it's visible in real-time
-        await this.writeDayLog(session.dayLogPath, conversationLog.join(""));
 
         // Safety check
         if (turnCount >= maxTurns) {
-          conversationLog.push(
-            `\n**Max turns (${maxTurns}) reached - ending session**\n\n`,
-          );
+          const maxTurnsMsg = `**Max turns (${maxTurns}) reached - ending session**`;
+          await transcript.addEntry("assistant_text", maxTurnsMsg);
           finalOutput += "\n\n(Session ended - max turns reached)";
         }
       }
 
-      conversationLog.push(`\n## Summary\n\n`);
-      conversationLog.push(`Total turns: ${turnCount}\n`);
-      conversationLog.push(`Completed: ${new Date().toISOString()}\n\n`);
-      conversationLog.push(`Final output:\n${finalOutput}\n`);
-
-      // Write day log
-      await this.writeDayLog(session.dayLogPath, conversationLog.join(""));
+      // Mark transcript as complete
+      await transcript.complete();
 
       console.log(
         `Agent session completed: ${session.agentName} (${turnCount} turns)`,
       );
+      console.log(`  Transcript dir: ${transcript.getTranscriptDir()}`);
       return finalOutput || "(no output)";
     } catch (error: any) {
       console.error(`Agent session error: ${error.message}`);
-      conversationLog.push(`\n## Error\n\n${error.message}\n${error.stack}\n`);
-      await this.writeDayLog(session.dayLogPath, conversationLog.join(""));
+      // Try to log error to transcript if it exists
+      try {
+        await transcript.addError(error);
+        await transcript.complete();
+      } catch (transcriptError) {
+        // Ignore transcript errors during error handling
+      }
       throw error;
-    }
-  }
-
-  private async writeDayLog(logPath: string, content: string): Promise<void> {
-    try {
-      await fs.mkdir(path.dirname(logPath), { recursive: true });
-      await fs.writeFile(logPath, content, "utf-8");
-      console.log(`  Day log written to: ${logPath}`);
-    } catch (error: any) {
-      console.error(`  Failed to write day log: ${error.message}`);
     }
   }
 

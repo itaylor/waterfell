@@ -117,15 +117,12 @@ async function main() {
           console.log(`\nRunning agent: ${runAgentName}`);
           console.log(`Initial message: ${initialMessage}\n`);
 
-          const dayLogPath = `projects/${runProjectId}/logs/agents/${runAgentName}/day-${String(agent.day).padStart(3, "0")}.md`;
-
           const output = await runner.runAgent({
             agentName: runAgentName,
             agentContext: agentContext,
             initialMessage: initialMessage,
             projectId: runProjectId,
             agentDay: agent.day,
-            dayLogPath,
           });
 
           console.log("\n--- AGENT OUTPUT ---\n");
