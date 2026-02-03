@@ -6,6 +6,9 @@ import { ConfigLoader } from "./config-loader.js";
 import { StateManager } from "./state-manager.js";
 import { ProjectCreator } from "./project-creator.js";
 import { AgentContextAssembler } from "./agent-context.js";
+import { AgentRunner } from "./agent-runner.js";
+import { createCoordinationTools } from "./coordination-tools.js";
+import { filterToolsByPolicy } from "./tool-filter.js";
 import {
   CreateProjectRequest,
   ProjectState,
@@ -23,6 +26,7 @@ export class Orchestrator {
   private configLoader: ConfigLoader;
   private projectCreator: ProjectCreator;
   private agentContextAssembler: AgentContextAssembler;
+  private agentRunner: AgentRunner;
 
   // Cached configs
   private workspace: WorkspaceConfig | null = null;
@@ -38,6 +42,7 @@ export class Orchestrator {
     this.configLoader = new ConfigLoader(waterfellRoot);
     this.projectCreator = new ProjectCreator(waterfellRoot);
     this.agentContextAssembler = new AgentContextAssembler(waterfellRoot);
+    this.agentRunner = new AgentRunner();
   }
 
   // Initialize orchestrator by loading configs
@@ -50,6 +55,7 @@ export class Orchestrator {
     this.toolPolicy = configs.toolPolicy;
 
     await this.projectCreator.initialize();
+    await this.agentRunner.initialize();
     console.log("Orchestrator initialized");
   }
 
@@ -710,5 +716,66 @@ export class Orchestrator {
   // Get tool policy config
   getToolPolicy(): ToolPolicyConfig | null {
     return this.toolPolicy;
+  }
+
+  // Run an agent session (for auto-starting Manager or manual agent execution)
+  async runAgentSession(
+    agentName: string,
+    initialMessage: string,
+  ): Promise<string> {
+    if (!this.stateManager || !this.toolPolicy) {
+      throw new Error("Orchestrator not fully initialized");
+    }
+
+    const state = await this.stateManager.getState();
+    const agent = state.agents.find((a) => a.name === agentName);
+    if (!agent) {
+      throw new Error(`Agent ${agentName} not found`);
+    }
+
+    // Generate agent context
+    const agentContext = await this.generateAgentContext(agentName);
+
+    // Create coordination tools
+    const coordinationTools = createCoordinationTools({
+      orchestrator: this,
+      projectId: state.project_id,
+      agentName: agentName,
+    });
+
+    // Filter tools by policy
+    const { getAllowedTools } = await import("./tool-filter.js");
+    const allowedToolNames = getAllowedTools({
+      role: agent.role,
+      phase: state.current_phase,
+      toolPolicy: this.toolPolicy,
+    });
+    console.log(
+      `Agent ${agentName} (${agent.role}) allowed tools:`,
+      allowedToolNames.join(", "),
+    );
+
+    const filteredCoordinationTools = filterToolsByPolicy(coordinationTools, {
+      role: agent.role,
+      phase: state.current_phase,
+      toolPolicy: this.toolPolicy,
+    });
+
+    // Prepare day log path
+    const dayLogPath = `projects/${state.project_id}/logs/agents/${agentName}/day-${String(agent.day).padStart(3, "0")}.md`;
+
+    // Run agent session
+    const output = await this.agentRunner.runAgent({
+      agentName: agentName,
+      agentContext,
+      initialMessage,
+      coordinationTools: filteredCoordinationTools,
+      allowedTools: allowedToolNames,
+      projectId: state.project_id,
+      agentDay: agent.day,
+      dayLogPath,
+    });
+
+    return output;
   }
 }

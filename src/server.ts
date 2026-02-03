@@ -40,8 +40,8 @@ export class WaterfellServer {
     this.app.use(express.json());
 
     // Request logging
-    this.app.use((req, _res, next) => {
-      console.log(`${req.method} ${req.path}`);
+    this.app.use((_req, _res, next) => {
+      // console.log(`${req.method} ${req.path}`);
       next();
     });
   }

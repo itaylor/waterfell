@@ -348,24 +348,27 @@ export class ProjectCreator {
 ## Objective
 Bootstrap the project by producing the initial project charter, requirements phase contract, and hiring the team members needed to execute the project.
 
-## Deliverables
-- Draft charter markdown at: ${state.project_charter_path}
-- Draft Phase Contract at: ${state.phase_contracts[0].contract_path}
-- Hire team members with appropriate roles for the project (use \`hire_team_member\` tool)
+## Required Actions (in order)
+1. Write project charter to: ${state.project_charter_path}
+2. Write requirements phase contract to: ${state.phase_contracts[0].contract_path}
+3. Use \`hire_team_member\` tool to hire each needed team member (ui_engineer, backend_engineer, qa_engineer, etc.).  Hire at most one of each needed role per repo.
+4. Use \`assign_task\` tool to create and assign initial tasks to each hired team member
+5. Use \`mark_task_complete\` tool to mark this bootstrap task as done
 
 ## Definition of Done
-- Charter clearly states goals, non-goals, constraints, and success metrics.
-- Contract states which downstream artifacts/phases are required vs likely waived.
-- Any ambiguous requirements are converted into explicit open questions to ask the Big Boss.
-- Team members have been hired for the roles needed to complete the project work.
+- Charter file exists with goals, non-goals, constraints, and success metrics
+- Phase contract file exists and declares requirements phase objectives
+- Team members have been hired using the \`hire_team_member\` tool (not just mentioned in documents)
+- Initial tasks have been created and assigned using the \`assign_task\` tool
+- This task (T-0000) is marked complete using \`mark_task_complete\`
 
 ## Context
 ${state.project_name}
 
-## Notes
-This is the bootstrap task created by the orchestrator to initialize the project.
-Use the \`hire_team_member\` tool to bring on team members with roles like 'ui_engineer', 'backend_engineer', 'qa_engineer', etc.
-Once hired, you can assign them tasks using the \`assign_task\` tool.
+## Important Notes
+- You MUST use the actual tools (hire_team_member, assign_task, mark_task_complete)
+- Writing about what team members should do is NOT sufficient - you must use \`assign_task\` to actually assign them work
+- Do not just end the conversation - call \`mark_task_complete\` when finished
 `;
 
     await fs.writeFile(

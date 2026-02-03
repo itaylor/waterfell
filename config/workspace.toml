@@ -5,9 +5,9 @@ default_project_branch_prefix = "P-"
 default_base_branch = "main"
 
 [[repo]]
-id = "example"
-display_name = "Example Repo"
-url = "https://github.com/example/example.git"
+id = "immersed"
+display_name = "immersed"
+url = "https://github.com/itaylor/immersed"
 default_branch = "main"
-local_path = "repos/example"
-tags = []
+local_path = "repos/immersed"
+tags = [ ]

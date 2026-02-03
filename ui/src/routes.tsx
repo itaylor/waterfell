@@ -7,6 +7,7 @@ import {
 import { ProjectView } from "./components/ProjectView";
 import { SettingsView } from "./components/SettingsView";
 import { CreateProjectView } from "./components/CreateProjectView";
+import { WorkspaceConfigView } from "./components/WorkspaceConfigView";
 
 // Define all routes with components
 const routes = [
@@ -47,6 +48,10 @@ const routes = [
   makeComponentRoute({
     path: "/create-project",
     component: CreateProjectView,
+  }),
+  makeComponentRoute({
+    path: "/workspace",
+    component: WorkspaceConfigView,
   }),
 ] as const;
 

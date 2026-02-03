@@ -9,6 +9,12 @@ export interface BigBossAPI {
   getProjectState(projectId: string): Promise<ProjectState>;
   createProject(request: CreateProjectRequest): Promise<CreateProjectResult>;
 
+  // Workspace configuration
+  getWorkspaceConfig(): Promise<WorkspaceConfigData>;
+  addRepo(request: AddRepoRequest): Promise<void>;
+  removeRepo(url: string): Promise<void>;
+  cloneRepo(url: string): Promise<CloneRepoResult>;
+
   // Message handling
   getPendingMessages(projectId: string): Promise<PendingMessage[]>;
   getMessageContent(projectId: string, messageId: string): Promise<string>;
@@ -92,4 +98,26 @@ export interface AgentActivityEvent {
   agentName: string;
   day: number;
   activity: string;
+}
+
+// Workspace configuration types
+
+export interface WorkspaceConfigData {
+  repos: RepoInfo[];
+}
+
+export interface RepoInfo {
+  url: string;
+  default_branch?: string;
+  cloned: boolean; // Runtime property indicating if repo exists locally
+}
+
+export interface AddRepoRequest {
+  url: string;
+  default_branch?: string;
+}
+
+export interface CloneRepoResult {
+  success: boolean;
+  error?: string;
 }

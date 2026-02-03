@@ -3,6 +3,7 @@
 import { RpcTarget } from "capnweb";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { execSync } from "child_process";
 import { Orchestrator } from "./orchestrator.js";
 import type {
   BigBossAPI,
@@ -11,7 +12,12 @@ import type {
   CreateProjectResult,
   PendingMessage,
   AgentRunResult,
+  WorkspaceConfigData,
+  RepoInfo,
+  AddRepoRequest,
+  CloneRepoResult,
 } from "./api-types.js";
+import * as TOML from "@iarna/toml";
 
 function logError<T extends (...args: any[]) => Promise<any>>(fn: T): T {
   return (async (...args: any[]) => {
@@ -102,10 +108,195 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         initial_constraints: request.initial_constraints,
       });
 
+      // Auto-start the Manager agent to begin the bootstrap task
+      try {
+        const state = await this.orchestrator.getProjectState();
+        const manager = state.agents.find((a) => a.role === "manager");
+        if (manager) {
+          console.log(`Auto-starting Manager agent: ${manager.name}`);
+          // Trigger agent execution asynchronously (don't wait for it)
+          this.orchestrator
+            .runAgentSession(
+              manager.name,
+              "Begin working on your bootstrap task.",
+            )
+            .catch((err) => {
+              console.error(`Failed to auto-start Manager: ${err.message}`);
+            });
+        }
+      } catch (err: any) {
+        console.error(
+          `Failed to auto-start Manager after project creation: ${err.message}`,
+        );
+      }
+
       return {
         project_id: projectId,
         success: true,
       };
+    })();
+  }
+
+  async getWorkspaceConfig(): Promise<WorkspaceConfigData> {
+    return logError(async () => {
+      const configPath = path.join(
+        this.waterfellRoot,
+        "config",
+        "workspace.toml",
+      );
+      const content = await fs.readFile(configPath, "utf-8");
+      const config = TOML.parse(content) as any;
+
+      const reposRoot = config.repos_root || "repos";
+
+      // Check which repos are actually cloned
+      const repos: RepoInfo[] = [];
+      for (const repo of config.repo || []) {
+        // Derive local path from URL
+        const urlParts = repo.url.split("/");
+        const repoName = urlParts[urlParts.length - 1].replace(/\.git$/, "");
+        const repoPath = path.join(this.waterfellRoot, reposRoot, repoName);
+
+        let cloned = false;
+        try {
+          await fs.access(path.join(repoPath, ".git"));
+          cloned = true;
+        } catch {
+          // Not cloned
+        }
+
+        repos.push({
+          url: repo.url,
+          default_branch: repo.default_branch,
+          cloned,
+        });
+      }
+
+      return {
+        repos,
+      };
+    })();
+  }
+
+  async addRepo(request: AddRepoRequest): Promise<void> {
+    return logError(async () => {
+      const configPath = path.join(
+        this.waterfellRoot,
+        "config",
+        "workspace.toml",
+      );
+      const content = await fs.readFile(configPath, "utf-8");
+      const config = TOML.parse(content) as any;
+
+      // Check if repo URL already exists
+      const existing = (config.repo || []).find(
+        (r: any) => r.url === request.url,
+      );
+      if (existing) {
+        throw new Error(`Repository with URL '${request.url}' already exists`);
+      }
+
+      // Derive ID and display name from URL
+      const urlParts = request.url.split("/");
+      const repoName = urlParts[urlParts.length - 1].replace(/\.git$/, "");
+      const reposRoot = config.repos_root || "repos";
+
+      // Add new repo
+      if (!config.repo) {
+        config.repo = [];
+      }
+      config.repo.push({
+        id: repoName,
+        display_name: repoName,
+        url: request.url,
+        default_branch: request.default_branch || "main",
+        local_path: `${reposRoot}/${repoName}`,
+        tags: [],
+      });
+
+      // Write back to file
+      await fs.writeFile(configPath, TOML.stringify(config), "utf-8");
+    })();
+  }
+
+  async removeRepo(url: string): Promise<void> {
+    return logError(async () => {
+      const configPath = path.join(
+        this.waterfellRoot,
+        "config",
+        "workspace.toml",
+      );
+      const content = await fs.readFile(configPath, "utf-8");
+      const config = TOML.parse(content) as any;
+
+      // Filter out the repo by URL
+      if (config.repo) {
+        const initialLength = config.repo.length;
+        config.repo = config.repo.filter((r: any) => r.url !== url);
+        if (config.repo.length === initialLength) {
+          throw new Error(`Repository with URL '${url}' not found`);
+        }
+      }
+
+      // Write back to file
+      await fs.writeFile(configPath, TOML.stringify(config), "utf-8");
+    })();
+  }
+
+  async cloneRepo(url: string): Promise<CloneRepoResult> {
+    return logError(async () => {
+      const configPath = path.join(
+        this.waterfellRoot,
+        "config",
+        "workspace.toml",
+      );
+      const content = await fs.readFile(configPath, "utf-8");
+      const config = TOML.parse(content) as any;
+
+      // Find the repo by URL
+      const repo = (config.repo || []).find((r: any) => r.url === url);
+      if (!repo) {
+        return {
+          success: false,
+          error: `Repository with URL '${url}' not found in workspace configuration`,
+        };
+      }
+
+      const reposRoot = config.repos_root || "repos";
+      const urlParts = url.split("/");
+      const repoName = urlParts[urlParts.length - 1].replace(/\.git$/, "");
+      const repoPath = path.join(this.waterfellRoot, reposRoot, repoName);
+
+      // Check if already cloned
+      try {
+        await fs.access(path.join(repoPath, ".git"));
+        return {
+          success: false,
+          error: "Repository is already cloned",
+        };
+      } catch {
+        // Not cloned, proceed
+      }
+
+      // Create parent directory if needed
+      await fs.mkdir(path.dirname(repoPath), { recursive: true });
+
+      // Clone the repository
+      try {
+        execSync(`git clone ${url} ${repoPath}`, {
+          encoding: "utf-8",
+          stdio: "pipe",
+        });
+
+        return {
+          success: true,
+        };
+      } catch (error: any) {
+        return {
+          success: false,
+          error: error.message || "Failed to clone repository",
+        };
+      }
     })();
   }
 
@@ -194,6 +385,19 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         reply,
         messageId,
       );
+
+      // Auto-resume the agent's session now that their ask is answered
+      const agentName = originalMessage.from;
+      console.log(`Auto-resuming ${agentName} after answering their ask`);
+
+      // Run asynchronously so the UI response isn't blocked
+      this.orchestrator
+        .runAgentSession(agentName, `Your ask has been answered: ${reply}`)
+        .catch((err) => {
+          console.error(
+            `Failed to auto-resume ${agentName} after reply: ${err.message}`,
+          );
+        });
     })();
   }
 

@@ -23,6 +23,7 @@
   "license": "MIT",
   "dependencies": {
     "@ai-sdk/mcp": "^1.0.0",
+    "@iarna/toml": "^2.2.5",
     "@modelcontextprotocol/sdk": "^1.0.4",
     "ai": "^6.0.0",
     "ai-sdk-ollama": "^3.0.0",

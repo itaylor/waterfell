@@ -535,6 +535,155 @@ button:disabled {
     color: var(--text-primary);
 }
 
+/* Workspace Configuration */
+
+.workspace-config-view {
+    padding: 24px;
+    max-width: 1200px;
+}
+
+.workspace-config-view .view-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 24px;
+}
+
+.workspace-config-view .subtitle {
+    color: var(--text-muted);
+    margin-top: 4px;
+    margin-bottom: 0;
+}
+
+.workspace-config-view .error-banner {
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid var(--error);
+    color: var(--error);
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin-bottom: 24px;
+}
+
+.workspace-config-view .add-repo-form {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 24px;
+    margin-bottom: 24px;
+}
+
+.workspace-config-view .add-repo-form h2 {
+    margin-top: 0;
+    margin-bottom: 20px;
+    font-size: 18px;
+}
+
+.workspace-config-view .repos-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.workspace-config-view .empty-state {
+    text-align: center;
+    padding: 48px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text-muted);
+}
+
+.workspace-config-view .empty-state p {
+    margin: 8px 0;
+}
+
+.workspace-config-view .repo-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+}
+
+.workspace-config-view .repo-header {
+    display: flex;
+    flex: 1;
+    gap: 16px;
+    align-items: center;
+    min-width: 0;
+}
+
+.workspace-config-view .repo-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.workspace-config-view .repo-name {
+    margin: 0 0 4px 0;
+    font-size: 16px;
+    font-weight: 500;
+}
+
+.workspace-config-view .repo-url {
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-family: "Fira Code", "Courier New", monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.workspace-config-view .repo-meta {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.workspace-config-view .repo-status {
+    flex-shrink: 0;
+}
+
+.workspace-config-view .status-badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.workspace-config-view .status-badge.cloned {
+    background: rgba(74, 222, 128, 0.15);
+    color: var(--success);
+}
+
+.workspace-config-view .status-badge.not-cloned {
+    background: rgba(251, 191, 36, 0.15);
+    color: var(--warning);
+}
+
+.workspace-config-view .repo-actions {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.workspace-config-view .small {
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+.workspace-config-view .danger {
+    color: var(--error);
+    border-color: var(--error);
+}
+
+.workspace-config-view .danger:hover {
+    background: rgba(239, 68, 68, 0.1);
+}
+
 /* Pending Messages */
 
 .pending-messages {

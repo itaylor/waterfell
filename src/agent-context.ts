@@ -341,14 +341,30 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
     sections.push("");
 
     sections.push("[How to Proceed]");
-    sections.push("1) Read the task brief and your notes.");
     sections.push(
-      "2) If anything is unclear, ask the Manager or Big Boss using `ask`.",
+      "1) Read the task brief carefully - it lists required actions.",
     );
-    sections.push("3) Work on the task using the available tools.");
-    sections.push("4) When done, call `mark_task_complete`.");
     sections.push(
-      "5) If you need to end your day, call `end_the_day` with a resumable summary.",
+      "2) If anything is unclear, use the `ask` tool to ask the Manager or Big Boss.",
+    );
+    sections.push("3) Use the available tools to complete the task:");
+    sections.push("   - Use `create_file` or `apply_patch` to write documents");
+    sections.push(
+      "   - Use `hire_team_member` to hire agents (not just mention them)",
+    );
+    sections.push(
+      "   - Use `assign_task` to give work to team members (not just write about it)",
+    );
+    sections.push("   - Use other tools as needed for your role");
+    sections.push(
+      "4) When ALL required actions are done, call `mark_task_complete`.",
+    );
+    sections.push(
+      "5) If you need to end your day before finishing, call `end_the_day` with a summary.",
+    );
+    sections.push("");
+    sections.push(
+      "IMPORTANT: You must actually CALL the tools. Writing about what should happen is not sufficient.",
     );
     sections.push("");
 
