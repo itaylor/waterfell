@@ -356,14 +356,14 @@ Bootstrap the project by producing the initial project charter, requirements pha
    - DO NOT hire the same role multiple times - you will get an error
    - If you get "Already have agent" error, that means the role is already hired - move on
 4. Use \`assign_task\` tool to create and assign initial tasks to each hired team member
-5. Use \`mark_task_complete\` tool to mark this bootstrap task as done
+5. Use \`mark_task_complete\` tool with a completion summary to mark this bootstrap task as done
 
 ## Definition of Done
 - Charter file exists with goals, non-goals, constraints, and success metrics
 - Phase contract file exists and declares requirements phase objectives
 - Team members have been hired using the \`hire_team_member\` tool (not just mentioned in documents)
 - Initial tasks have been created and assigned using the \`assign_task\` tool
-- This task (T-0000) is marked complete using \`mark_task_complete\`
+- This task (T-0000) is marked complete using \`mark_task_complete\` with a summary of what was accomplished
 
 ## Context
 ${state.project_name}
@@ -371,7 +371,7 @@ ${state.project_name}
 ## Important Notes
 - You MUST use the actual tools (hire_team_member, assign_task, mark_task_complete)
 - Writing about what team members should do is NOT sufficient - you must use \`assign_task\` to actually assign them work
-- Do not just end the conversation - call \`mark_task_complete\` when finished
+- Do not just end the conversation - call \`mark_task_complete\` with a completion summary when finished
 - DO NOT hire the same role multiple times - hire_team_member will return an error if you try to hire a duplicate
 - If you receive an error that an agent already exists, that means you already hired them - proceed to the next step
 `;

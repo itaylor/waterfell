@@ -45,6 +45,11 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
 
   const markTaskCompleteParams = z.object({
     taskId: z.string().describe("Task ID to mark complete"),
+    completionSummary: z
+      .string()
+      .describe(
+        "Summary of what you accomplished, what was delivered, and any important notes about the completion",
+      ),
   });
 
   const endTheDayParams = z.object({
@@ -179,13 +184,17 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
 
     mark_task_complete: {
       description:
-        "Mark your current task as complete. Use this when you've finished all deliverables.",
+        "Mark your current task as complete. Use this when you've finished all deliverables. Provide a summary of what was accomplished.",
       inputSchema: markTaskCompleteParams,
       execute: async (args: z.infer<typeof markTaskCompleteParams>) => {
-        const { taskId } = args;
+        const { taskId, completionSummary } = args;
         await orchestrator.loadProject(projectId);
-        await orchestrator.markTaskComplete(taskId, agentName);
-        return `Task ${taskId} marked as complete.`;
+        await orchestrator.markTaskComplete(
+          taskId,
+          agentName,
+          completionSummary,
+        );
+        return `Task ${taskId} marked as complete. Manager has been notified.`;
       },
     } as Tool,
 

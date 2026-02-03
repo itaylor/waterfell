@@ -42,7 +42,7 @@ export interface BigBossAPI {
     projectId: string,
     agentName: string,
     day: number,
-  ): Promise<TranscriptMetadata>;
+  ): Promise<TranscriptMetadata | null>;
   getTranscriptContent(
     projectId: string,
     agentName: string,

@@ -74,7 +74,11 @@ export class AgentContextAssembler {
       workspace,
     );
 
-    // 10. Assemble final context
+    // 10. Build completed tasks context (for managers)
+    const completedTasksContext =
+      agent.role === "manager" ? this.buildCompletedTasksContext(state) : null;
+
+    // 11. Assemble final context
     return this.formatContext(
       header,
       imperatives,
@@ -85,6 +89,7 @@ export class AgentContextAssembler {
       taskBrief,
       previousSummary,
       workspaceContext,
+      completedTasksContext,
     );
   }
 
@@ -291,6 +296,39 @@ Repo-local notes live in: <repo>/.waterfell/
 Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
   }
 
+  private buildCompletedTasksContext(state: ProjectState): string {
+    const recentlyCompleted = state.tasks
+      .filter((t) => t.status === "done" && t.completed_at)
+      .sort(
+        (a, b) =>
+          new Date(b.completed_at!).getTime() -
+          new Date(a.completed_at!).getTime(),
+      )
+      .slice(0, 10); // Show up to 10 most recent
+
+    if (recentlyCompleted.length === 0) {
+      return "No tasks completed yet.";
+    }
+
+    const lines = recentlyCompleted.map((t) => {
+      const completedAt = new Date(t.completed_at!);
+      const now = new Date();
+      const hoursAgo = Math.floor(
+        (now.getTime() - completedAt.getTime()) / (1000 * 60 * 60),
+      );
+      const timeAgo =
+        hoursAgo < 1
+          ? "just now"
+          : hoursAgo < 24
+            ? `${hoursAgo}h ago`
+            : `${Math.floor(hoursAgo / 24)}d ago`;
+
+      return `- ${t.id}: ${t.title} (completed by ${t.assignee}, ${timeAgo})`;
+    });
+
+    return lines.join("\n");
+  }
+
   private formatContext(
     header: string,
     imperatives: string,
@@ -301,6 +339,7 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
     taskBrief: string,
     previousSummary: string | null,
     workspaceContext: string,
+    completedTasksContext: string | null,
   ): string {
     const sections: string[] = [];
 
@@ -345,6 +384,12 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
     sections.push(workspaceContext);
     sections.push("");
 
+    if (completedTasksContext) {
+      sections.push("[Recently Completed Tasks]");
+      sections.push(completedTasksContext);
+      sections.push("");
+    }
+
     sections.push("[How to Proceed]");
     sections.push(
       "1) Read the task brief carefully - it lists required actions.",
@@ -363,7 +408,7 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
     );
     sections.push("   - Use other tools as needed for your role");
     sections.push(
-      "4) When ALL required actions are done, call `mark_task_complete`.",
+      "4) When ALL required actions are done, call `mark_task_complete` with a summary of what you accomplished.",
     );
     sections.push(
       "5) If you need to end your day before finishing, call `end_the_day` with a summary.",
@@ -390,7 +435,9 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
     sections.push(
       "6. Call assign_task to give backend_engineer their first task",
     );
-    sections.push("7. Call mark_task_complete to finish bootstrap");
+    sections.push(
+      "7. Call mark_task_complete with completion summary to finish bootstrap",
+    );
     sections.push("");
 
     return sections.join("\n");

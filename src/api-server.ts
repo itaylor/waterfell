@@ -517,7 +517,7 @@ You may now continue with your task.`
     projectId: string,
     agentName: string,
     day: number,
-  ): Promise<TranscriptMetadata> {
+  ): Promise<TranscriptMetadata | null> {
     return logError(async () => {
       const dayStr = String(day).padStart(3, "0");
       const transcriptDir = path.join(
@@ -529,6 +529,16 @@ You may now continue with your task.`
         agentName,
         `day-${dayStr}`,
       );
+
+      const transcriptPath = path.join(transcriptDir, "transcript.toml");
+
+      // Check if transcript exists before trying to load it
+      // (agent may be hired but not yet started)
+      try {
+        await fs.access(transcriptPath);
+      } catch {
+        return null;
+      }
 
       return await TranscriptManager.load(transcriptDir);
     })();

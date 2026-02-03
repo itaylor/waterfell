@@ -270,13 +270,20 @@ export class Orchestrator {
   }
 
   // Mark task as done
-  async markTaskComplete(taskId: string, actor: string): Promise<void> {
+  async markTaskComplete(
+    taskId: string,
+    actor: string,
+    completionSummary: string,
+  ): Promise<void> {
     if (!this.stateManager) {
       throw new Error("No project loaded");
     }
 
+    let task: TaskRecord | undefined;
+    let taskCreator: string | undefined;
+
     await this.stateManager.updateState((s) => {
-      const task = s.tasks.find((t) => t.id === taskId);
+      task = s.tasks.find((t) => t.id === taskId);
       if (!task) {
         throw new Error(`Task ${taskId} not found`);
       }
@@ -287,7 +294,30 @@ export class Orchestrator {
       }
       task.status = "done";
       task.completed_at = new Date().toISOString();
+      taskCreator = task.created_by;
     });
+
+    // Save completion summary to task notes
+    if (task) {
+      const notesPath = path.join(this.waterfellRoot, task.notes_path);
+      const completionNote = `
+## Completion Summary
+
+**Completed by**: ${actor}
+**Completed at**: ${task.completed_at}
+
+${completionSummary}
+`;
+
+      try {
+        // Append to existing notes or create new file
+        await fs.appendFile(notesPath, completionNote, "utf-8");
+      } catch (error) {
+        // If file doesn't exist, create it with the completion note
+        await fs.mkdir(path.dirname(notesPath), { recursive: true });
+        await fs.writeFile(notesPath, completionNote, "utf-8");
+      }
+    }
 
     await this.stateManager.logEvent("task_state_changed", actor, {
       task_id: taskId,
@@ -295,6 +325,13 @@ export class Orchestrator {
     });
 
     console.log(`Task ${taskId} marked as done by ${actor}`);
+
+    // Auto-notify the Manager (task creator) about completion
+    if (task && taskCreator && taskCreator !== actor) {
+      const notificationMessage = `Task ${taskId} («${task.title}») has been completed.\n\n${completionSummary}`;
+      await this.tell(actor, taskCreator, notificationMessage, undefined);
+      console.log(`Sent completion notification to ${taskCreator}`);
+    }
   }
 
   // Accept task (Manager or Big Boss only)
