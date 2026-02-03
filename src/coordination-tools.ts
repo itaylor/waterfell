@@ -124,6 +124,31 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
       execute: async (args: z.infer<typeof hireTeamMemberParams>) => {
         const { role, scopeRepos } = args;
         await orchestrator.loadProject(projectId);
+
+        // Validate repo IDs - check they exist in workspace config
+        const state = await orchestrator.getProjectState();
+        const validRepoIds = state.repo_ids;
+
+        const invalidRepos = scopeRepos.filter(
+          (r) => !validRepoIds.includes(r),
+        );
+        if (invalidRepos.length > 0) {
+          return `ERROR: Invalid repository IDs: [${invalidRepos.join(", ")}]. Valid repos are: [${validRepoIds.join(", ")}]. Do not use project IDs as repo IDs.`;
+        }
+
+        // Check if we already have an agent with this role for these repos
+        const scopeKey = scopeRepos.sort().join(",");
+
+        const existing = state.agents.find((a) => {
+          if (a.role !== role || a.status !== "active") return false;
+          const agentScopeKey = a.scope_repos.sort().join(",");
+          return agentScopeKey === scopeKey;
+        });
+
+        if (existing) {
+          return `ERROR: Already have ${existing.name} with role ${role} for repos [${scopeRepos.join(", ")}]. Cannot hire duplicate. Use existing agent instead.`;
+        }
+
         const newAgentName = await orchestrator.instantiateAgent(
           role,
           scopeRepos,

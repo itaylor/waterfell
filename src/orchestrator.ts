@@ -202,6 +202,12 @@ export class Orchestrator {
 
     await this.stateManager.updateState((s) => {
       s.tasks.push(task);
+
+      // Set this as the agent's current task
+      const agent = s.agents.find((a) => a.name === assignee);
+      if (agent) {
+        agent.current_task_id = taskId;
+      }
     });
 
     await this.stateManager.logEvent("task_created", createdBy, {
@@ -211,6 +217,24 @@ export class Orchestrator {
     });
 
     console.log(`Created task: ${taskId} for ${assignee}`);
+
+    // Auto-start the agent to work on this task
+    const agent = state.agents.find((a) => a.name === assignee);
+    if (agent && agent.status === "active") {
+      console.log(`Auto-starting agent ${assignee} for task ${taskId}`);
+
+      // Activate the task
+      await this.activateTask(taskId, createdBy);
+
+      // Run agent asynchronously
+      this.runAgentSession(
+        assignee,
+        `You have been assigned a new task: ${title}. Begin working on task ${taskId}.`,
+      ).catch((err) => {
+        console.error(`Failed to auto-start agent ${assignee}: ${err.message}`);
+      });
+    }
+
     return taskId;
   }
 

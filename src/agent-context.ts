@@ -278,8 +278,13 @@ ${content}`;
       }
     }
 
+    const repoIdsList = state.repo_ids.join(", ");
     return `Workspace repos are cloned under: ${workspace.repos_root}
 Project branch exists locally in ALL repos: ${state.project_branch}
+
+Valid repository IDs for this project: [${repoIdsList}]
+(Use these IDs when hiring agents or assigning tasks - NOT the project ID)
+
 Repo paths:
 ${repoPaths.join("\n")}
 Repo-local notes live in: <repo>/.waterfell/
@@ -347,8 +352,9 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
     sections.push(
       "2) If anything is unclear, use the `ask` tool to ask the Manager or Big Boss.",
     );
-    sections.push("3) Use the available tools to complete the task:");
-    sections.push("   - Use `create_file` or `apply_patch` to write documents");
+    sections.push("3) Use the available tools to complete each action:");
+    sections.push("   - Use `create_file` to write new documents");
+    sections.push("   - Use `apply_patch` to modify existing files");
     sections.push(
       "   - Use `hire_team_member` to hire agents (not just mention them)",
     );
@@ -363,9 +369,28 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
       "5) If you need to end your day before finishing, call `end_the_day` with a summary.",
     );
     sections.push("");
+    sections.push("IMPORTANT RULES:");
+    sections.push("- You MUST call the tools to perform actions");
     sections.push(
-      "IMPORTANT: You must actually CALL the tools. Writing about what should happen is not sufficient.",
+      "- Writing text about what should happen is NOT sufficient - you must USE the tools",
     );
+    sections.push(
+      "- After each tool call completes successfully, proceed to the next required action",
+    );
+    sections.push(
+      "- Do NOT stop until you have called mark_task_complete or end_the_day",
+    );
+    sections.push("");
+    sections.push("Example sequence for a Manager bootstrap task:");
+    sections.push("1. Call create_file to write project charter");
+    sections.push("2. Call create_file to write phase contract");
+    sections.push("3. Call hire_team_member for ui_engineer");
+    sections.push("4. Call hire_team_member for backend_engineer");
+    sections.push("5. Call assign_task to give ui_engineer their first task");
+    sections.push(
+      "6. Call assign_task to give backend_engineer their first task",
+    );
+    sections.push("7. Call mark_task_complete to finish bootstrap");
     sections.push("");
 
     return sections.join("\n");

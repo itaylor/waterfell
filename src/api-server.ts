@@ -378,6 +378,24 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         throw new Error(`Message ${messageId} has already been answered`);
       }
 
+      // Load the original question content
+      const questionPath = path.join(
+        this.waterfellRoot,
+        originalMessage.message_path,
+      );
+      let originalQuestion = "";
+      try {
+        const content = await fs.readFile(questionPath, "utf-8");
+        // Extract just the message content (skip the header)
+        const lines = content.split("\n");
+        const messageStart = lines.findIndex((l) => l.trim() === "") + 1;
+        originalQuestion = lines.slice(messageStart).join("\n").trim();
+      } catch (err) {
+        console.error(
+          `Could not load original question ${originalMessage.message_path}`,
+        );
+      }
+
       // Send reply as BigBoss
       await this.orchestrator.tell(
         "BigBoss",
@@ -390,9 +408,20 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
       const agentName = originalMessage.from;
       console.log(`Auto-resuming ${agentName} after answering their ask`);
 
+      // Include context about what was asked
+      const resumeMessage = originalQuestion
+        ? `Your question was answered by Big Boss.
+
+Original question: ${originalQuestion}
+
+Big Boss reply: ${reply}
+
+You may now continue with your task.`
+        : `Your ask has been answered by Big Boss: ${reply}`;
+
       // Run asynchronously so the UI response isn't blocked
       this.orchestrator
-        .runAgentSession(agentName, `Your ask has been answered: ${reply}`)
+        .runAgentSession(agentName, resumeMessage)
         .catch((err) => {
           console.error(
             `Failed to auto-resume ${agentName} after reply: ${err.message}`,

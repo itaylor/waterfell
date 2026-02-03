@@ -351,7 +351,10 @@ Bootstrap the project by producing the initial project charter, requirements pha
 ## Required Actions (in order)
 1. Write project charter to: ${state.project_charter_path}
 2. Write requirements phase contract to: ${state.phase_contracts[0].contract_path}
-3. Use \`hire_team_member\` tool to hire each needed team member (ui_engineer, backend_engineer, qa_engineer, etc.).  Hire at most one of each needed role per repo.
+3. Use \`hire_team_member\` tool to hire each needed team member ONCE (ui_engineer, backend_engineer, qa_engineer, etc.)
+   - For this project, hire ONE ui_engineer, ONE backend_engineer, and ONE qa_engineer
+   - DO NOT hire the same role multiple times - you will get an error
+   - If you get "Already have agent" error, that means the role is already hired - move on
 4. Use \`assign_task\` tool to create and assign initial tasks to each hired team member
 5. Use \`mark_task_complete\` tool to mark this bootstrap task as done
 
@@ -369,6 +372,8 @@ ${state.project_name}
 - You MUST use the actual tools (hire_team_member, assign_task, mark_task_complete)
 - Writing about what team members should do is NOT sufficient - you must use \`assign_task\` to actually assign them work
 - Do not just end the conversation - call \`mark_task_complete\` when finished
+- DO NOT hire the same role multiple times - hire_team_member will return an error if you try to hire a duplicate
+- If you receive an error that an agent already exists, that means you already hired them - proceed to the next step
 `;
 
     await fs.writeFile(

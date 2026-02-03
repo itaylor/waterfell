@@ -104,9 +104,14 @@ export class AgentRunner {
     conversationLog.push(`## Initial Context\n\n${session.agentContext}\n\n`);
     conversationLog.push(`## Conversation\n\n`);
 
+    // TODO: should this should be controlled as config at the workspace level?
+    // Or maybe at the repo level?
+    process.env.AGENT_MCP_DOCKER_IMAGE = "node:24";
+
     try {
       // Get file operation tools from MCP client
       const mcpTools = this.mcpClient ? await this.mcpClient.tools() : {};
+      console.log(`MCP tools available:`, Object.keys(mcpTools).join(", "));
 
       // Filter MCP tools if allowed tools list provided
       const filteredMcpTools = session.allowedTools
@@ -118,6 +123,19 @@ export class AgentRunner {
         ...filteredMcpTools,
         ...(session.coordinationTools || {}),
       };
+      console.log(`All tools for agent:`, Object.keys(allTools).join(", "));
+
+      // Debug: log structure of first tool
+      const firstToolName = Object.keys(allTools)[0];
+      if (firstToolName) {
+        const firstTool = allTools[firstToolName];
+        console.log(`Sample tool '${firstToolName}':`, {
+          description: firstTool?.description,
+          hasExecute: typeof firstTool?.execute === "function",
+          hasParameters: !!firstTool?.parameters,
+          hasInputSchema: !!firstTool?.inputSchema,
+        });
+      }
 
       // Initialize conversation history for multi-turn
       const messages: Array<{ role: "user" | "assistant"; content: string }> =
@@ -134,12 +152,48 @@ export class AgentRunner {
         turnCount++;
         console.log(`  Turn ${turnCount}...`);
 
-        const result = await generateText({
-          model: ollama(this.config.model!),
-          system: session.agentContext,
-          messages: messages,
-          tools: allTools,
-        });
+        let result;
+        try {
+          result = await generateText({
+            model: ollama(this.config.model!),
+            system: session.agentContext,
+            messages: messages,
+            tools: allTools,
+          });
+        } catch (error: any) {
+          // Tool call parsing error - add error to conversation and retry
+          console.error(`  Tool call error: ${error.message}`);
+          conversationLog.push(
+            `### Turn ${turnCount} - Error\n\n**Tool call failed:** ${error.message}\n\n`,
+          );
+
+          // Add error as user message so LLM can retry
+          messages.push({
+            role: "user",
+            content: `ERROR: Your previous tool call failed with: ${error.message}\n\nPlease try again. Make sure to provide ONLY valid JSON for tool arguments, with no extra text before or after the JSON.`,
+          });
+
+          // Continue to next turn to let LLM retry
+          continue;
+        }
+
+        // Debug: log the actual result structure
+        if (result.toolCalls && result.toolCalls.length > 0) {
+          const firstCall = result.toolCalls[0] as any;
+          console.log(
+            `  Tool call: ${firstCall.toolName}`,
+            JSON.stringify(firstCall.input),
+          );
+        }
+        if (result.toolResults && result.toolResults.length > 0) {
+          const firstResult = result.toolResults[0] as any;
+          console.log(
+            `  Tool result: ${firstResult.toolName}`,
+            firstResult.output
+              ? JSON.stringify(firstResult.output).substring(0, 200)
+              : "(no output)",
+          );
+        }
 
         // Log assistant response
         conversationLog.push(`### Turn ${turnCount} - Assistant\n\n`);
@@ -154,12 +208,24 @@ export class AgentRunner {
           conversationLog.push(`**Tool Calls:**\n\n`);
 
           for (const toolCall of result.toolCalls) {
-            conversationLog.push(`- \`${toolCall.toolName}\``);
-            conversationLog.push(
-              `\n  Args: \`${JSON.stringify((toolCall as any).args)}\`\n`,
-            );
+            const tc = toolCall as any;
 
-            if (toolCall.toolName === "end_the_day") {
+            // Check if tool call is invalid
+            if (tc.invalid === true) {
+              conversationLog.push(`- \`${tc.toolName}\` **[INVALID]**\n`);
+              conversationLog.push(
+                `  Error: ${tc.error?.message || "Unknown error"}\n`,
+              );
+              console.log(`  Warning: Invalid tool call for ${tc.toolName}`);
+              continue;
+            }
+
+            conversationLog.push(`- \`${tc.toolName}\``);
+            // AI SDK uses 'input' for arguments
+            const args = tc.input;
+            conversationLog.push(`\n  Args: \`${JSON.stringify(args)}\`\n`);
+
+            if (tc.toolName === "end_the_day") {
               shouldContinue = false;
               conversationLog.push(`  → Ending day\n`);
             }
@@ -170,9 +236,12 @@ export class AgentRunner {
           if (result.toolResults && result.toolResults.length > 0) {
             conversationLog.push(`**Tool Results:**\n\n`);
             for (const toolResult of result.toolResults) {
-              conversationLog.push(`- \`${toolResult.toolName}\`:\n`);
+              const tr = toolResult as any;
+              conversationLog.push(`- \`${tr.toolName}\`:\n`);
+              // AI SDK uses 'output' for results
+              const resultData = tr.output;
               conversationLog.push(
-                `  \`\`\`\n${JSON.stringify((toolResult as any).result, null, 2)}\n  \`\`\`\n\n`,
+                `  \`\`\`\n${JSON.stringify(resultData, null, 2)}\n  \`\`\`\n\n`,
               );
             }
           }
@@ -186,10 +255,12 @@ export class AgentRunner {
           // Add tool results as user message
           if (result.toolResults && result.toolResults.length > 0) {
             const toolResultsText = result.toolResults
-              .map(
-                (r) =>
-                  `Tool ${r.toolName} returned: ${JSON.stringify((r as any).result)}`,
-              )
+              .map((r) => {
+                const tr = r as any;
+                // AI SDK uses 'output' for results
+                const resultData = tr.output;
+                return `Tool ${tr.toolName} returned: ${JSON.stringify(resultData)}`;
+              })
               .join("\n");
             messages.push({
               role: "user",
@@ -205,6 +276,9 @@ export class AgentRunner {
           shouldContinue = false;
           conversationLog.push(`*No tool calls - conversation complete*\n\n`);
         }
+
+        // Write log after each turn so it's visible in real-time
+        await this.writeDayLog(session.dayLogPath, conversationLog.join(""));
 
         // Safety check
         if (turnCount >= maxTurns) {
