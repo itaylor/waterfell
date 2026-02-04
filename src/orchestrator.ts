@@ -700,6 +700,27 @@ ${completionSummary}
     console.log(
       `Tell sent from ${fromAgent} to ${to}: ${messageId}${inReplyTo ? ` (reply to ${inReplyTo})` : ""}`,
     );
+
+    // Auto-start the recipient agent if they're active and not waiting
+    // Managers can be started without a task (for coordination)
+    // Other agents need an active task
+    const recipientAgent = state.agents.find((a) => a.name === to);
+    if (
+      recipientAgent &&
+      recipientAgent.status === "active" &&
+      !recipientAgent.waiting_for_message_id &&
+      (recipientAgent.role === "manager" || recipientAgent.current_task_id)
+    ) {
+      console.log(`Auto-starting agent ${to} to deliver message ${messageId}`);
+      // Run agent asynchronously to deliver the message
+      this.runAgentSession(
+        to,
+        `You have received a message from ${fromAgent}. Check your [Pending Messages] section.`,
+      ).catch((err) => {
+        console.error(`Failed to auto-start agent ${to}:`, err);
+      });
+    }
+
     return messageId;
   }
 

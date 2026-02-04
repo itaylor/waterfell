@@ -50,7 +50,7 @@ Waterfell consists of four major conceptual layers:
 #### 2) **Manager (LLM Agent)**
 
 * Runs the waterfall process
-* Declares phase contracts
+* Completes phases when objectives are met
 * Instantiates other agents
 * Assigns tasks
 * Decides when phases are complete
@@ -705,10 +705,10 @@ Rules:
 
 | Action                   | Actor   | Effect           |
 | ------------------------ | ------- | ---------------- |
-| `declare_phase_contract` | Manager | phase → active   |
-| `amend_phase_contract`   | Manager | no state change  |
-| `complete_phase`         | Manager | phase → complete |
-| `skip_phase`             | Manager | phase → skipped  |
+| `complete_phase`         | Manager | phase → complete, advance to next |
+| `skip_phase`             | Manager | phase → skipped, advance to next  |
+
+Note: Phases are automatically active when entered. Phase contracts are planning documents but do not require formal declaration.
 
 ---
 
@@ -1201,7 +1201,7 @@ Then the orchestrator begins the Manager’s “Day 1” context.
 
 ---
 
-## Step 7 — Manager produces the Requirements artifacts and declares the phase contract
+## Step 7 — Manager produces the Requirements artifacts
 
 Now we are in agent land.
 
@@ -1213,23 +1213,13 @@ Now we are in agent land.
 2. Draft Requirements phase contract:
 
    * writes to `projects/<project_id>/phase/01-requirements/contract.md`
+   * This is a planning document outlining phase objectives and approach
 3. Optionally seed:
 
    * glossary
    * risk register
 
-Then Manager calls the orchestrator action:
-
-* `declare_phase_contract(phase="requirements", contract_path=...)`
-
-**Orchestrator updates `state.toml`:**
-
-* `phase_contract[requirements].status="active"`
-* set `declared_by`, `declared_at`
-
-**Orchestrator logs event:**
-
-* `phase_contract_declared`
+Note: The phase is already active when entered. No formal declaration is needed. The Manager will call `complete_phase` when requirements work is finished and it's time to move to design.
 
 ---
 
@@ -1309,8 +1299,9 @@ Manager then reviews their own task (or Big Boss does) and:
 ### Manager does (agent judgment)
 
 * writes initial narrative artifacts
-* declares phase contract
+* writes phase contract document (planning artifact)
 * asks Big Boss questions
+* completes phase when objectives are met
 * hires team members
 * assigns tasks
 * decides phase completion

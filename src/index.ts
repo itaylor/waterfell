@@ -367,7 +367,7 @@ default_allow = ["list_dir", "read_file", "search_text"]
 [[policy]]
 role = "manager"
 phase = "*"
-allow = ["teammates", "ask", "assign_task", "instruct", "mark_task_complete", "end_the_day"]
+allow = ["teammates", "ask", "assign_task", "instruct", "mark_task_complete", "end_the_day", "complete_phase"]
 
 [[policy]]
 role = "*"

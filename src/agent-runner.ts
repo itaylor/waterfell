@@ -45,6 +45,9 @@ export class AgentRunner {
 
     // Set Ollama base URL as environment variable for ai-sdk-ollama
     process.env.OLLAMA_BASE_URL = this.config.baseURL;
+    // TODO: should this should be controlled as config at the workspace level?
+    // Or maybe at the repo level?
+    process.env.AGENT_MCP_DOCKER_IMAGE = "node:24";
 
     console.log(`Agent runner configured:`);
     console.log(`  Model: ${this.config.model}`);
@@ -62,6 +65,10 @@ export class AgentRunner {
       transport: new Experimental_StdioMCPTransport({
         command: "node",
         args: [agentMcpPath],
+        env: {
+          AGENT_MCP_DOCKER_IMAGE:
+            process.env.AGENT_MCP_DOCKER_IMAGE || "node:24",
+        },
       }),
     });
 
@@ -108,10 +115,6 @@ export class AgentRunner {
       "assistant_thinking",
       `# Agent Context\n\n${session.agentContext}`,
     );
-
-    // TODO: should this should be controlled as config at the workspace level?
-    // Or maybe at the repo level?
-    process.env.AGENT_MCP_DOCKER_IMAGE = "node:24";
 
     try {
       // Get file operation tools from MCP client

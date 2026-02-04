@@ -33,7 +33,7 @@ default_allow = [
 [[policy]]
 role = "manager"
 phase = "*"
-allow = ["assign_task", "hire_team_member"]
+allow = ["assign_task", "hire_team_member", "complete_phase"]
 
 # Git operations (optional, can be gated per phase if needed)
 # [[policy]]

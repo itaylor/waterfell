@@ -69,6 +69,13 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
       .describe("Repository IDs this agent will work in"),
   });
 
+  const completePhaseParams = z.object({
+    phase: z.string().describe("Phase ID to mark as complete"),
+    summary: z
+      .string()
+      .describe("Summary of what was accomplished in this phase"),
+  });
+
   return {
     ask: {
       description:
@@ -212,6 +219,24 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
         console.log(`Day summary for ${agentName}:\n${summary}`);
 
         return "Day ended. Summary recorded.";
+      },
+    } as Tool,
+
+    complete_phase: {
+      description:
+        "Mark the current phase as complete and transition to the next phase. Manager and Big Boss only. Use this when all phase objectives are met.",
+      inputSchema: completePhaseParams,
+      execute: async (args: z.infer<typeof completePhaseParams>) => {
+        const { phase, summary } = args;
+        await orchestrator.loadProject(projectId);
+        await orchestrator.completePhase(phase, agentName);
+
+        // Log the summary (could be saved to phase summary file)
+        console.log(
+          `Phase ${phase} completion summary from ${agentName}:\n${summary}`,
+        );
+
+        return `Phase ${phase} marked as complete. Project has transitioned to the next phase.`;
       },
     } as Tool,
   };

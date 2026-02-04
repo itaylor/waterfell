@@ -27,12 +27,10 @@ export class AgentContextAssembler {
     _phases: PhasesConfig,
     _toolPolicy: ToolPolicyConfig,
   ): Promise<string> {
-    const task = state.tasks.find((t) => t.id === agent.current_task_id);
-    if (!task) {
-      throw new Error(
-        `Task ${agent.current_task_id} not found for agent ${agent.name}`,
-      );
-    }
+    // Find current task (may be null for managers between tasks)
+    const task = agent.current_task_id
+      ? state.tasks.find((t) => t.id === agent.current_task_id)
+      : undefined;
 
     // 1. Build header
     const header = this.buildHeader(state, agent, task);
@@ -61,8 +59,8 @@ export class AgentContextAssembler {
       workspace,
     );
 
-    // 7. Load task brief
-    const taskBrief = await this.loadMarkdown(task.brief_path);
+    // 7. Load task brief (if agent has a current task)
+    const taskBrief = task ? await this.loadMarkdown(task.brief_path) : null;
 
     // 8. Load previous day summary (if any)
     const previousSummary = await this.loadPreviousDaySummary(agent);
@@ -78,7 +76,10 @@ export class AgentContextAssembler {
     const completedTasksContext =
       agent.role === "manager" ? this.buildCompletedTasksContext(state) : null;
 
-    // 11. Assemble final context
+    // 11. Load pending messages for this agent
+    const pendingMessages = await this.loadPendingMessages(state, agent);
+
+    // 12. Assemble final context
     return this.formatContext(
       header,
       imperatives,
@@ -90,25 +91,30 @@ export class AgentContextAssembler {
       previousSummary,
       workspaceContext,
       completedTasksContext,
+      pendingMessages,
     );
   }
 
   private buildHeader(
     state: ProjectState,
     agent: AgentRecord,
-    task: TaskRecord,
+    task: TaskRecord | undefined,
   ): string {
     const scopeDesc =
       agent.scope_repos.length > 0
         ? `repo: ${agent.scope_repos.join(", ")}`
         : "project-wide";
 
+    const taskLine = task
+      ? `Current Task: ${task.id} — ${task.title}`
+      : "Current Task: (none - available for coordination)";
+
     return `Project: ${state.project_id} — "${state.project_name}"
 Phase: ${state.current_phase}
 You are: ${agent.role}
 Agent: ${agent.name}
 Day: ${agent.day}
-Current Task: ${task.id} — ${task.title}
+${taskLine}
 Scope: ${scopeDesc}`;
   }
 
@@ -329,6 +335,50 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
     return lines.join("\n");
   }
 
+  private async loadPendingMessages(
+    state: ProjectState,
+    agent: AgentRecord,
+  ): Promise<string | null> {
+    if (!state.messages || state.messages.length === 0) {
+      return null;
+    }
+
+    // Find messages to this agent that are delivered or pending
+    const agentMessages = state.messages
+      .filter(
+        (m) =>
+          m.to === agent.name &&
+          (m.status === "delivered" || m.status === "pending"),
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+      );
+
+    if (agentMessages.length === 0) {
+      return null;
+    }
+
+    const messageTexts = await Promise.all(
+      agentMessages.map(async (m) => {
+        const messagePath = path.join(this.waterfellRoot, m.message_path);
+        try {
+          const content = await fs.readFile(messagePath, "utf-8");
+          const typeLabel = m.type === "ask" ? "Question" : "Message";
+          return `## ${typeLabel} from ${m.from} (${m.id})
+
+${content}`;
+        } catch (error) {
+          return `## ${m.type} from ${m.from} (${m.id})
+
+[Error loading message: ${error}]`;
+        }
+      }),
+    );
+
+    return messageTexts.join("\n\n");
+  }
+
   private formatContext(
     header: string,
     imperatives: string,
@@ -336,10 +386,11 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
     phaseContract: string,
     globalMemories: string[],
     repoMemories: string[],
-    taskBrief: string,
+    taskBrief: string | null,
     previousSummary: string | null,
     workspaceContext: string,
     completedTasksContext: string | null,
+    pendingMessages: string | null,
   ): string {
     const sections: string[] = [];
 
@@ -370,9 +421,11 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
       sections.push("");
     }
 
-    sections.push("[Task Brief]");
-    sections.push(taskBrief);
-    sections.push("");
+    if (taskBrief) {
+      sections.push("[Task Brief]");
+      sections.push(taskBrief);
+      sections.push("");
+    }
 
     if (previousSummary) {
       sections.push("[Previous Day Summary]");
@@ -390,14 +443,29 @@ Publication: do not push to remotes unless explicitly instructed by Big Boss.`;
       sections.push("");
     }
 
+    if (pendingMessages) {
+      sections.push("[Pending Messages]");
+      sections.push(pendingMessages);
+      sections.push("");
+    }
+
     sections.push("[How to Proceed]");
-    sections.push(
-      "1) Read the task brief carefully - it lists required actions.",
-    );
-    sections.push(
-      "2) If anything is unclear, use the `ask` tool to ask the Manager or Big Boss.",
-    );
-    sections.push("3) Use the available tools to complete each action:");
+    if (taskBrief) {
+      sections.push(
+        "1) Read the task brief carefully - it lists required actions.",
+      );
+      sections.push(
+        "2) If anything is unclear, use the `ask` tool to ask the Manager or Big Boss.",
+      );
+    } else {
+      sections.push(
+        "1) Check your [Pending Messages] for any incoming communications.",
+      );
+      sections.push(
+        "2) Review [Recently Completed Tasks] to see team progress.",
+      );
+    }
+    sections.push("3) Use the available tools to complete your work:");
     sections.push("   - Use `create_file` to write new documents");
     sections.push("   - Use `apply_patch` to modify existing files");
     sections.push(
