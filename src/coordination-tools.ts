@@ -189,7 +189,7 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
           dependsOn || [],
           agentName,
         );
-        return `Task ${taskId} created and assigned to ${assignee}.`;
+        return `Task ${taskId} («${title}») created and assigned to ${assignee}. ${assignee} will work on this task when they complete their current task.`;
       },
     } as Tool,
 

@@ -80,10 +80,14 @@ export class AgentContextAssembler {
     const phaseGuidance =
       agent.role === "manager" ? this.buildPhaseGuidance(state) : null;
 
-    // 12. Load pending messages for this agent
+    // 12. Build current tasks list (for managers)
+    const currentTasks =
+      agent.role === "manager" ? this.buildCurrentTasksList(state) : null;
+
+    // 13. Load pending messages for this agent
     const pendingMessages = await this.loadPendingMessages(state, agent);
 
-    // 13. Assemble final context
+    // 14. Assemble final context
     return this.formatContext(
       header,
       imperatives,
@@ -96,6 +100,7 @@ export class AgentContextAssembler {
       workspaceContext,
       completedTasksContext,
       phaseGuidance,
+      currentTasks,
       pendingMessages,
     );
   }
@@ -443,6 +448,50 @@ ${guidance}
 **When assigning tasks, ensure they match the current phase's focus.**`;
   }
 
+  private buildCurrentTasksList(state: ProjectState): string {
+    const allTasks = state.tasks;
+
+    if (allTasks.length === 0) {
+      return "No tasks created yet.";
+    }
+
+    const tasksByStatus: Record<string, string[]> = {
+      active: [],
+      queued: [],
+      done: [],
+      blocked: [],
+    };
+
+    for (const task of allTasks) {
+      const statusKey = task.status === "accepted" ? "done" : task.status;
+      if (tasksByStatus[statusKey]) {
+        tasksByStatus[statusKey].push(
+          `  - ${task.id}: ${task.title} (assignee: ${task.assignee})`,
+        );
+      }
+    }
+
+    const sections: string[] = [];
+
+    if (tasksByStatus.active.length > 0) {
+      sections.push("**Active Tasks:**\n" + tasksByStatus.active.join("\n"));
+    }
+
+    if (tasksByStatus.queued.length > 0) {
+      sections.push("**Queued Tasks:**\n" + tasksByStatus.queued.join("\n"));
+    }
+
+    if (tasksByStatus.done.length > 0) {
+      sections.push("**Completed Tasks:**\n" + tasksByStatus.done.join("\n"));
+    }
+
+    if (tasksByStatus.blocked.length > 0) {
+      sections.push("**Blocked Tasks:**\n" + tasksByStatus.blocked.join("\n"));
+    }
+
+    return sections.join("\n\n");
+  }
+
   private formatContext(
     header: string,
     imperatives: string,
@@ -455,6 +504,7 @@ ${guidance}
     workspaceContext: string,
     completedTasksContext: string | null,
     phaseGuidance: string | null,
+    currentTasks: string | null,
     pendingMessages: string | null,
   ): string {
     const sections: string[] = [];
@@ -514,79 +564,17 @@ ${guidance}
       sections.push("");
     }
 
+    if (currentTasks) {
+      sections.push("[Current Tasks]");
+      sections.push(currentTasks);
+      sections.push("");
+    }
+
     if (pendingMessages) {
       sections.push("[Pending Messages]");
       sections.push(pendingMessages);
       sections.push("");
     }
-
-    sections.push("[How to Proceed]");
-    if (taskBrief) {
-      sections.push(
-        "1) Read the task brief carefully - it lists required actions.",
-      );
-      sections.push(
-        "2) If anything is unclear, use the `ask` tool to ask the Manager or Big Boss.",
-      );
-      sections.push("3) Use the available tools to complete your work:");
-      sections.push("   - Use `create_file` to write new documents");
-      sections.push("   - Use `apply_patch` to modify existing files");
-      sections.push(
-        "   - Use `hire_team_member` to hire agents (not just mention them)",
-      );
-      sections.push(
-        "   - Use `assign_task` to give work to team members (not just write about it)",
-      );
-      sections.push("   - Use other tools as needed for your role");
-      sections.push(
-        "4) When ALL required actions are done, call `mark_task_complete` with a summary of what you accomplished.",
-      );
-      sections.push(
-        "5) If you need to end your day before finishing, call `end_the_day` with a summary.",
-      );
-    } else {
-      sections.push(
-        "1) Check your [Pending Messages] for any incoming communications.",
-      );
-      sections.push(
-        "2) Review [Recently Completed Tasks] to see team progress.",
-      );
-      sections.push(
-        "3) Respond to any pending messages or questions using `tell`.",
-      );
-      sections.push(
-        "4) If team members need new tasks, use `assign_task` to create them.",
-      );
-      sections.push(
-        "5) When a phase is complete, use `complete_phase` to advance to the next phase.",
-      );
-      sections.push(
-        "6) When done with coordination, call `end_the_day` with a summary.",
-      );
-    }
-    sections.push("");
-    sections.push("IMPORTANT RULES:");
-    sections.push("- You MUST call the tools to perform actions");
-    sections.push(
-      "- Writing text about what should happen is NOT sufficient - you must USE the tools",
-    );
-    sections.push(
-      "- After each tool call completes successfully, proceed to the next required action",
-    );
-    sections.push(
-      "- Do NOT stop until you have called mark_task_complete or end_the_day",
-    );
-    sections.push("");
-    sections.push("Example sequence for a Manager bootstrap task:");
-    sections.push("1. Call create_file to write project charter");
-    sections.push("2. Call create_file to write phase contract");
-    sections.push("3. Call hire_team_member for engineer");
-    sections.push("5. Call assign_task to give engineer their first task");
-    sections.push("6. Call assign_task to give engineer their second task");
-    sections.push(
-      "7. Call mark_task_complete with completion summary to finish bootstrap",
-    );
-    sections.push("");
 
     return sections.join("\n");
   }

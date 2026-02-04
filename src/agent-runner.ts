@@ -1,6 +1,10 @@
-// Agent runner - executes agent sessions using Vercel AI SDK with Ollama
+// Agent runner - executes agent sessions using Vercel AI SDK with multiple providers
 
-import { ollama, generateText } from "ai-sdk-ollama";
+import { openai } from "@ai-sdk/openai";
+import { anthropic } from "@ai-sdk/anthropic";
+import { ollama } from "ai-sdk-ollama";
+import { generateText } from "ai";
+import { config as loadEnv } from "dotenv";
 import { createMCPClient } from "@ai-sdk/mcp";
 import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import * as path from "path";
@@ -13,8 +17,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 export interface AgentRunnerConfig {
-  baseURL?: string;
+  provider?: "ollama" | "openai" | "anthropic";
+  apiKey?: string;
   model?: string;
+  baseURL?: string; // For Ollama
 }
 
 export interface AgentSession {
@@ -35,23 +41,92 @@ export class AgentRunner {
   private isCleaningUp: boolean = false;
 
   constructor(config?: AgentRunnerConfig) {
+    // Load environment variables from .env file
+    loadEnv();
+
+    const provider = (config?.provider ||
+      process.env.AI_PROVIDER ||
+      "ollama") as "ollama" | "openai" | "anthropic";
+
     this.config = {
-      baseURL:
-        config?.baseURL ||
-        process.env.OLLAMA_BASE_URL ||
-        "http://127.0.0.1:11434",
-      model: config?.model || process.env.OLLAMA_MODEL || "gpt-oss:20b-128k",
+      provider,
+      apiKey: config?.apiKey || process.env.AI_API_KEY,
+      model: config?.model || process.env.AI_MODEL,
+      baseURL: config?.baseURL || process.env.OLLAMA_BASE_URL,
     };
 
-    // Set Ollama base URL as environment variable for ai-sdk-ollama
-    process.env.OLLAMA_BASE_URL = this.config.baseURL;
+    // Set default models based on provider if not specified
+    if (!this.config.model) {
+      switch (provider) {
+        case "openai":
+          this.config.model = "gpt-4o";
+          break;
+        case "anthropic":
+          this.config.model = "claude-3-5-sonnet-20241022";
+          break;
+        case "ollama":
+          this.config.model = "gpt-oss:20b-128k";
+          break;
+      }
+    }
+
+    // Set default base URL for Ollama
+    if (provider === "ollama" && !this.config.baseURL) {
+      this.config.baseURL = "http://127.0.0.1:11434";
+    }
+
+    // Validate configuration based on provider
+    if (provider === "openai" && !this.config.apiKey) {
+      throw new Error(
+        "AI_API_KEY is required for OpenAI provider. Please set it in your .env file.",
+      );
+    }
+    if (provider === "anthropic" && !this.config.apiKey) {
+      throw new Error(
+        "AI_API_KEY is required for Anthropic provider. Please set it in your .env file.",
+      );
+    }
+
+    // Set environment variables for SDKs
+    if (provider === "openai" && this.config.apiKey) {
+      process.env.OPENAI_API_KEY = this.config.apiKey;
+    }
+    if (provider === "anthropic" && this.config.apiKey) {
+      process.env.ANTHROPIC_API_KEY = this.config.apiKey;
+    }
+    if (provider === "ollama" && this.config.baseURL) {
+      process.env.OLLAMA_BASE_URL = this.config.baseURL;
+    }
+
     // TODO: should this should be controlled as config at the workspace level?
     // Or maybe at the repo level?
     process.env.AGENT_MCP_DOCKER_IMAGE = "node:24";
 
     console.log(`Agent runner configured:`);
+    console.log(`  Provider: ${this.config.provider}`);
     console.log(`  Model: ${this.config.model}`);
-    console.log(`  Base URL: ${this.config.baseURL}`);
+    if (this.config.apiKey) {
+      console.log(`  API Key: ${this.config.apiKey.substring(0, 8)}...`);
+    }
+    if (this.config.baseURL) {
+      console.log(`  Base URL: ${this.config.baseURL}`);
+    }
+  }
+
+  private getModelInstance() {
+    const provider = this.config.provider || "ollama";
+    const model = this.config.model!;
+
+    switch (provider) {
+      case "openai":
+        return openai(model);
+      case "anthropic":
+        return anthropic(model);
+      case "ollama":
+        return ollama(model);
+      default:
+        throw new Error(`Unknown provider: ${provider}`);
+    }
   }
 
   async initialize(): Promise<void> {
@@ -163,7 +238,7 @@ export class AgentRunner {
         let result;
         try {
           result = await generateText({
-            model: ollama(this.config.model!),
+            model: this.getModelInstance(),
             system: session.agentContext,
             messages: messages,
             tools: allTools,
@@ -352,7 +427,7 @@ export class AgentRunner {
 
       try {
         const result = await generateText({
-          model: ollama(this.config.model!),
+          model: this.getModelInstance(),
           system: session.agentContext,
           messages: conversationHistory,
           tools: allTools,

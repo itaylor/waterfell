@@ -70,9 +70,22 @@ export class TranscriptManager {
     // Create transcript directory
     await fs.mkdir(this.transcriptDir, { recursive: true });
 
-    // Write initial metadata
-    await this.writeMetadata();
-    console.log(`  Transcript initialized: ${this.transcriptDir}`);
+    // Check if transcript already exists (resume existing session)
+    try {
+      await fs.access(this.transcriptPath);
+      // Transcript exists - load it and resume
+      const existing = await TranscriptManager.load(this.transcriptDir);
+      this.metadata = existing;
+      // Set next file number to continue from existing entries
+      this.nextFileNumber = existing.entries.length + 1;
+      console.log(
+        `  Transcript resumed: ${this.transcriptDir} (${existing.entries.length} existing entries)`,
+      );
+    } catch (error) {
+      // Transcript doesn't exist - create new one
+      await this.writeMetadata();
+      console.log(`  Transcript initialized: ${this.transcriptDir}`);
+    }
   }
 
   async addEntry(
