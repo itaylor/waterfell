@@ -76,10 +76,14 @@ export class AgentContextAssembler {
     const completedTasksContext =
       agent.role === "manager" ? this.buildCompletedTasksContext(state) : null;
 
-    // 11. Load pending messages for this agent
+    // 11. Build phase guidance (for managers)
+    const phaseGuidance =
+      agent.role === "manager" ? this.buildPhaseGuidance(state) : null;
+
+    // 12. Load pending messages for this agent
     const pendingMessages = await this.loadPendingMessages(state, agent);
 
-    // 12. Assemble final context
+    // 13. Assemble final context
     return this.formatContext(
       header,
       imperatives,
@@ -91,6 +95,7 @@ export class AgentContextAssembler {
       previousSummary,
       workspaceContext,
       completedTasksContext,
+      phaseGuidance,
       pendingMessages,
     );
   }
@@ -379,6 +384,65 @@ ${content}`;
     return messageTexts.join("\n\n");
   }
 
+  private buildPhaseGuidance(state: ProjectState): string {
+    const currentPhase = state.current_phase;
+
+    const phaseDescriptions: Record<string, string> = {
+      requirements: `**REQUIREMENTS PHASE** - Focus: Understanding and documenting what needs to be done
+- Research current state (versions, dependencies, patterns)
+- Document requirements, constraints, and risks
+- Create specifications and compatibility matrices
+- Identify blockers and migration paths
+- DO NOT implement changes yet - only gather information`,
+
+      design: `**DESIGN PHASE** - Focus: Planning the solution architecture
+- Design API changes and interfaces
+- Plan component restructuring
+- Create migration strategies
+- Document design decisions
+- DO NOT write production code yet`,
+
+      architecture: `**ARCHITECTURE PHASE** - Focus: Technical infrastructure decisions
+- Define system architecture
+- Plan build/deployment changes
+- Design testing strategy
+- Document technical approach`,
+
+      execution_planning: `**EXECUTION PLANNING PHASE** - Focus: Breaking work into implementation tasks
+- Create detailed implementation task breakdown
+- Identify dependencies between tasks
+- Assign work to team members
+- Prepare for implementation phase`,
+
+      implementation: `**IMPLEMENTATION PHASE** - Focus: Writing and integrating code
+- Update dependencies
+- Implement code changes
+- Update documentation
+- Create migration guides`,
+
+      test_fix: `**TEST & FIX PHASE** - Focus: Validation and bug fixing
+- Run all tests
+- Fix failing tests and breaking changes
+- Verify functionality
+- Address edge cases`,
+
+      acceptance: `**ACCEPTANCE PHASE** - Focus: Final validation and delivery
+- Final review of all changes
+- Verify all objectives met
+- Document lessons learned
+- Prepare for release`,
+    };
+
+    const guidance =
+      phaseDescriptions[currentPhase] || `Current phase: ${currentPhase}`;
+
+    return `## Current Phase: ${currentPhase}
+
+${guidance}
+
+**When assigning tasks, ensure they match the current phase's focus.**`;
+  }
+
   private formatContext(
     header: string,
     imperatives: string,
@@ -390,6 +454,7 @@ ${content}`;
     previousSummary: string | null,
     workspaceContext: string,
     completedTasksContext: string | null,
+    phaseGuidance: string | null,
     pendingMessages: string | null,
   ): string {
     const sections: string[] = [];
@@ -443,6 +508,12 @@ ${content}`;
       sections.push("");
     }
 
+    if (phaseGuidance) {
+      sections.push("[Phase Guidance]");
+      sections.push(phaseGuidance);
+      sections.push("");
+    }
+
     if (pendingMessages) {
       sections.push("[Pending Messages]");
       sections.push(pendingMessages);
@@ -457,6 +528,22 @@ ${content}`;
       sections.push(
         "2) If anything is unclear, use the `ask` tool to ask the Manager or Big Boss.",
       );
+      sections.push("3) Use the available tools to complete your work:");
+      sections.push("   - Use `create_file` to write new documents");
+      sections.push("   - Use `apply_patch` to modify existing files");
+      sections.push(
+        "   - Use `hire_team_member` to hire agents (not just mention them)",
+      );
+      sections.push(
+        "   - Use `assign_task` to give work to team members (not just write about it)",
+      );
+      sections.push("   - Use other tools as needed for your role");
+      sections.push(
+        "4) When ALL required actions are done, call `mark_task_complete` with a summary of what you accomplished.",
+      );
+      sections.push(
+        "5) If you need to end your day before finishing, call `end_the_day` with a summary.",
+      );
     } else {
       sections.push(
         "1) Check your [Pending Messages] for any incoming communications.",
@@ -464,23 +551,19 @@ ${content}`;
       sections.push(
         "2) Review [Recently Completed Tasks] to see team progress.",
       );
+      sections.push(
+        "3) Respond to any pending messages or questions using `tell`.",
+      );
+      sections.push(
+        "4) If team members need new tasks, use `assign_task` to create them.",
+      );
+      sections.push(
+        "5) When a phase is complete, use `complete_phase` to advance to the next phase.",
+      );
+      sections.push(
+        "6) When done with coordination, call `end_the_day` with a summary.",
+      );
     }
-    sections.push("3) Use the available tools to complete your work:");
-    sections.push("   - Use `create_file` to write new documents");
-    sections.push("   - Use `apply_patch` to modify existing files");
-    sections.push(
-      "   - Use `hire_team_member` to hire agents (not just mention them)",
-    );
-    sections.push(
-      "   - Use `assign_task` to give work to team members (not just write about it)",
-    );
-    sections.push("   - Use other tools as needed for your role");
-    sections.push(
-      "4) When ALL required actions are done, call `mark_task_complete` with a summary of what you accomplished.",
-    );
-    sections.push(
-      "5) If you need to end your day before finishing, call `end_the_day` with a summary.",
-    );
     sections.push("");
     sections.push("IMPORTANT RULES:");
     sections.push("- You MUST call the tools to perform actions");
@@ -497,12 +580,9 @@ ${content}`;
     sections.push("Example sequence for a Manager bootstrap task:");
     sections.push("1. Call create_file to write project charter");
     sections.push("2. Call create_file to write phase contract");
-    sections.push("3. Call hire_team_member for ui_engineer");
-    sections.push("4. Call hire_team_member for backend_engineer");
-    sections.push("5. Call assign_task to give ui_engineer their first task");
-    sections.push(
-      "6. Call assign_task to give backend_engineer their first task",
-    );
+    sections.push("3. Call hire_team_member for engineer");
+    sections.push("5. Call assign_task to give engineer their first task");
+    sections.push("6. Call assign_task to give engineer their second task");
     sections.push(
       "7. Call mark_task_complete with completion summary to finish bootstrap",
     );

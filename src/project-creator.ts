@@ -343,37 +343,89 @@ export class ProjectCreator {
     );
     await fs.mkdir(taskDir, { recursive: true });
 
+    // Load available roles from config
+    const rolesList = this.roles!.roles.map(
+      (r) => `- ${r.id}: ${r.display_name}`,
+    ).join("\n");
+
     const briefContent = `# Task Brief — ${taskId}: ${task.title}
 
 ## Objective
-Bootstrap the project by producing the initial project charter, requirements phase contract, and hiring the team members needed to execute the project.
+Bootstrap the project by:
+1. Creating foundational documents (charter and requirements phase contract)
+2. Hiring the team needed for requirements gathering
+3. Assigning requirements-gathering tasks (NOT implementation tasks)
+
+Remember: We are in the REQUIREMENTS phase. The goal is to understand what needs to be done, not to do it yet.
+
+## Available Roles
+${rolesList}
 
 ## Required Actions (in order)
-1. Write project charter to: ${state.project_charter_path}
-2. Write requirements phase contract to: ${state.phase_contracts[0].contract_path}
-3. Use \`hire_team_member\` tool to hire each needed team member ONCE (ui_engineer, backend_engineer, qa_engineer, etc.)
-   - For this project, hire ONE ui_engineer, ONE backend_engineer, and ONE qa_engineer
-   - DO NOT hire the same role multiple times - you will get an error
-   - If you get "Already have agent" error, that means the role is already hired - move on
-4. Use \`assign_task\` tool to create and assign initial tasks to each hired team member
-5. Use \`mark_task_complete\` tool with a completion summary to mark this bootstrap task as done
+
+### Step 1: Write Project Documents
+Use \`create_file\` tool to write these files with actual content:
+
+1. **Project Charter** (${state.project_charter_path})
+   - Goals: What we're trying to achieve
+   - Non-goals: What's explicitly out of scope
+   - Constraints: Technical/business limitations
+   - Success metrics: How we'll know we succeeded
+
+2. **Requirements Phase Contract** (${state.phase_contracts[0].contract_path})
+   - Phase objectives: What questions need answering in requirements
+   - Required evidence: What artifacts prove requirements are complete
+   - Expected roles: Who will work on requirements gathering
+
+### Step 2: Hire Team Members
+Use \`hire_team_member\` tool to hire appropriate roles from the list above.
+- Choose roles based on what's needed for requirements gathering
+- Hire each role only ONCE
+- If you get "Already have agent" error, that role is already hired - skip it
+
+### Step 3: Assign Requirements-Gathering Tasks
+Use \`assign_task\` tool to create tasks for requirements work. The \`assign_task\` tool now requires a \`brief\` parameter with the full task description.
+
+**IMPORTANT**: Requirements phase tasks should focus on UNDERSTANDING, not BUILDING:
+
+Good requirements tasks:
+- "Research current dependency versions and document findings"
+- "Identify breaking changes between React 18 and 19"
+- "Create compatibility matrix for React/immer combinations"
+- "Document current usage patterns in codebase"
+- "List migration blockers and risks"
+
+BAD tasks for requirements phase:
+- ❌ "Upgrade React to version 19" (this is implementation)
+- ❌ "Update package.json" (this is implementation)
+- ❌ "Fix breaking changes" (this is test_fix phase)
+
+Each task brief should include:
+- **Objective**: What question needs answering
+- **Required Actions**: Specific research/documentation steps
+- **Deliverables**: What artifacts to create (usually documents)
+- **Definition of Done**: Clear completion criteria
+
+### Step 4: Complete Bootstrap
+Call \`mark_task_complete\` with a summary of what was accomplished.
 
 ## Definition of Done
-- Charter file exists with goals, non-goals, constraints, and success metrics
-- Phase contract file exists and declares requirements phase objectives
-- Team members have been hired using the \`hire_team_member\` tool (not just mentioned in documents)
-- Initial tasks have been created and assigned using the \`assign_task\` tool
-- This task (T-0000) is marked complete using \`mark_task_complete\` with a summary of what was accomplished
+- ✓ Charter file exists with goals, non-goals, constraints, and success metrics
+- ✓ Phase contract file exists and declares requirements phase objectives
+- ✓ Team members hired using \`hire_team_member\` tool
+- ✓ Requirements-gathering tasks created and assigned using \`assign_task\` tool (with full briefs)
+- ✓ All assigned tasks focus on understanding/documenting, NOT implementing
+- ✓ This task (T-0000) marked complete with \`mark_task_complete\`
 
 ## Context
-${state.project_name}
+Project: ${state.project_name}
 
-## Important Notes
-- You MUST use the actual tools (hire_team_member, assign_task, mark_task_complete)
-- Writing about what team members should do is NOT sufficient - you must use \`assign_task\` to actually assign them work
-- Do not just end the conversation - call \`mark_task_complete\` with a completion summary when finished
-- DO NOT hire the same role multiple times - hire_team_member will return an error if you try to hire a duplicate
-- If you receive an error that an agent already exists, that means you already hired them - proceed to the next step
+## Critical Reminders
+- WRITE the charter and contract files FIRST using \`create_file\` - don't just plan them
+- REQUIREMENTS phase = understanding and planning, not building
+- Each \`assign_task\` call MUST include a detailed \`brief\` parameter
+- Don't assign implementation work until we reach the implementation phase
+- Use the tools - writing about what should happen is not sufficient
 `;
 
     await fs.writeFile(

@@ -596,9 +596,10 @@ deny = ["tool_id"]        # optional
 | `ask`                | all               | ask another agent or Big Boss |
 | `tell`               | all               | send message (reply or unsolicited) |
 | `hire_team_member`   | Manager, Big Boss | hire new team member with role |
-| `assign_task`        | Manager, Big Boss | creates task                  |
+| `assign_task`        | Manager, Big Boss | creates task with brief       |
 | `mark_task_complete` | all               | agent claims completion       |
 | `end_the_day`        | all               | produce resumable summary     |
+| `complete_phase`     | Manager, Big Boss | complete phase and advance    |
 | `git_commit`         | all (if enabled)  | create git commit             |
 
 **`ask` tool semantics:**
@@ -673,11 +674,47 @@ waiting_for_message_id = ""  # set to message ID when blocked on ask
 # ... other fields
 ```
 
+**`assign_task` tool semantics:**
+
+When Manager calls `assign_task(title, brief, assignee, phase, scopeRepos, dependsOn)`:
+
+1. Orchestrator creates task record with `status="queued"`
+2. Orchestrator writes brief to task brief file
+3. Brief is also included in agent's initial message when they start
+4. If assignee has no `current_task_id`:
+   * Task immediately transitions to `active`
+   * Agent's `current_task_id` is set to this task
+   * Agent is auto-started with brief in initial message
+5. If assignee already has a `current_task_id`:
+   * Task stays in `queued` status
+   * When agent completes current task, queued task automatically activates
+
+**`mark_task_complete` tool semantics:**
+
+When an agent calls `mark_task_complete(taskId, completionSummary)`:
+
+1. Orchestrator marks task as `done`
+2. Orchestrator saves completion summary to task notes file
+3. Orchestrator clears agent's `current_task_id`
+4. Orchestrator sends automatic `tell` to task creator (Manager) with completion notification
+5. Orchestrator checks for queued tasks assigned to this agent
+6. If queued task found, it becomes the agent's new `current_task_id` and agent is auto-started
+
+**`complete_phase` tool semantics:**
+
+When Manager calls `complete_phase(phase, summary)`:
+
+1. Orchestrator marks phase as `complete` in state
+2. Orchestrator transitions project to next phase
+3. Summary is logged for phase completion record
+
 **Usage guidance:**
 
 * Use `ask` when you need information to proceed with your work
 * Use `tell` to reply to asks or share important updates
 * Avoid excessive unsolicited tells - respect others' focus
+* Use `assign_task` with detailed briefs - include Objective, Required Actions, Deliverables, Definition of Done
+* Call `complete_phase` when all phase objectives are met
 * Role charters provide specific guidance on communication patterns
 
 ---
@@ -726,14 +763,25 @@ queued → active → done → accepted
 
 **Allowed transitions**
 
-* `queued → active` (Manager)
+* `queued → active` (Orchestrator - automatic when agent becomes available, or Manager explicitly)
 * `active → blocked` (Agent or Manager)
 * `active → done` (Agent)
 * `done → accepted` (Manager)
 * `done → rejected` (Manager)
 * `blocked → active` (Manager)
 
-No implicit transitions.
+**Automatic task queuing:**
+
+When a task is assigned to an agent:
+- If the agent has no `current_task_id`, the task immediately transitions to `active` and the agent is auto-started
+- If the agent already has a `current_task_id`, the new task remains `queued`
+- When an agent completes their current task (marks it `done`), the orchestrator automatically:
+  1. Clears the agent's `current_task_id`
+  2. Finds the oldest `queued` task assigned to that agent
+  3. Sets it as the agent's `current_task_id` and transitions it to `active`
+  4. Auto-starts the agent with the new task
+
+This ensures agents work through their task queue sequentially without transcript overwrites.
 
 ---
 
@@ -741,11 +789,26 @@ No implicit transitions.
 
 * Task belongs to exactly one phase
 * Task assignee is exactly one agent
-* Orchestrator enforces transition legality only
+* An agent can have at most one `current_task_id` (active task) at a time
+* An agent can have multiple tasks in `queued` status
+* Orchestrator enforces transition legality and automatic queue processing
 
 **Task dependencies:**
 
 Task briefs may reference other tasks as dependencies (documented in markdown), but the orchestrator does not enforce dependency tracking. The Manager is responsible for not starting dependent tasks until prerequisite tasks are completed.
+
+**Task assignment workflow:**
+
+When Manager calls `assign_task(title, brief, assignee, ...)`:
+1. Orchestrator creates task record with `status="queued"`
+2. Orchestrator writes task brief to file
+3. If assignee has no current task:
+   - Task transitions to `active`
+   - Agent's `current_task_id` is set
+   - Agent is auto-started with brief in initial message
+4. If assignee already has a current task:
+   - Task stays `queued`
+   - Agent will automatically start it when current task completes
 
 ---
 

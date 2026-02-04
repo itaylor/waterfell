@@ -170,6 +170,7 @@ export class Orchestrator {
   // Assign a task to an agent
   async assignTask(
     title: string,
+    brief: string,
     assignee: string,
     phase: string,
     scopeRepos: string[],
@@ -203,9 +204,10 @@ export class Orchestrator {
     await this.stateManager.updateState((s) => {
       s.tasks.push(task);
 
-      // Set this as the agent's current task
+      // Only set as current task if agent doesn't have one already
+      // Otherwise leave it queued
       const agent = s.agents.find((a) => a.name === assignee);
-      if (agent) {
+      if (agent && !agent.current_task_id) {
         agent.current_task_id = taskId;
       }
     });
@@ -218,21 +220,48 @@ export class Orchestrator {
 
     console.log(`Created task: ${taskId} for ${assignee}`);
 
-    // Auto-start the agent to work on this task
+    // Write task brief to file
+    const briefPath = path.join(this.waterfellRoot, task.brief_path);
+    await fs.mkdir(path.dirname(briefPath), { recursive: true });
+    await fs.writeFile(
+      briefPath,
+      `# Task Brief — ${taskId}: ${title}\n\n${brief}`,
+      "utf-8",
+    );
+    console.log(`Wrote task brief to ${task.brief_path}`);
+
+    // Auto-start the agent to work on this task if they don't have a current task
     const agent = state.agents.find((a) => a.name === assignee);
-    if (agent && agent.status === "active") {
+    if (
+      agent &&
+      agent.status === "active" &&
+      agent.current_task_id === taskId
+    ) {
       console.log(`Auto-starting agent ${assignee} for task ${taskId}`);
 
       // Activate the task
       await this.activateTask(taskId, createdBy);
 
-      // Run agent asynchronously
-      this.runAgentSession(
-        assignee,
-        `You have been assigned a new task: ${title}. Begin working on task ${taskId}.`,
-      ).catch((err) => {
+      // Run agent asynchronously with brief in initial message
+      const initialMessage = `You have been assigned a new task: ${title} (${taskId})
+
+# Task Brief
+
+${brief}
+
+Begin working on this task.`;
+
+      this.runAgentSession(assignee, initialMessage).catch((err) => {
         console.error(`Failed to auto-start agent ${assignee}: ${err.message}`);
       });
+    } else if (
+      agent &&
+      agent.current_task_id &&
+      agent.current_task_id !== taskId
+    ) {
+      console.log(
+        `Task ${taskId} queued for ${assignee} (currently working on ${agent.current_task_id})`,
+      );
     }
 
     return taskId;
@@ -295,7 +324,63 @@ export class Orchestrator {
       task.status = "done";
       task.completed_at = new Date().toISOString();
       taskCreator = task.created_by;
+
+      // Clear the agent's current task
+      const agent = s.agents.find((a) => a.name === actor);
+      if (agent && agent.current_task_id === taskId) {
+        agent.current_task_id = "";
+      }
     });
+
+    // Check for queued tasks for this agent and start the next one
+    const state = await this.stateManager.getState();
+    const actorAgent = state.agents.find((a) => a.name === actor);
+    if (actorAgent && !actorAgent.current_task_id) {
+      // Find next queued task for this agent
+      const nextTask = state.tasks.find(
+        (t) => t.assignee === actor && t.status === "queued",
+      );
+
+      if (nextTask) {
+        console.log(
+          `Agent ${actor} completed ${taskId}, starting next queued task ${nextTask.id}`,
+        );
+
+        // Set as current task and activate
+        await this.stateManager.updateState((s) => {
+          const agent = s.agents.find((a) => a.name === actor);
+          if (agent) {
+            agent.current_task_id = nextTask.id;
+          }
+        });
+
+        await this.activateTask(nextTask.id, "Orchestrator");
+
+        // Load the brief to include in initial message
+        const briefPath = path.join(this.waterfellRoot, nextTask.brief_path);
+        let brief = "";
+        try {
+          const briefContent = await fs.readFile(briefPath, "utf-8");
+          // Remove the "# Task Brief — " header line if present
+          brief = briefContent.replace(/^# Task Brief[^\n]*\n+/, "");
+        } catch (error) {
+          brief = "(Brief not found)";
+        }
+
+        // Start agent on next task
+        const initialMessage = `You have been assigned a new task: ${nextTask.title} (${nextTask.id})
+
+# Task Brief
+
+${brief}
+
+Begin working on this task.`;
+
+        this.runAgentSession(actor, initialMessage).catch((err) => {
+          console.error(`Failed to auto-start agent ${actor}: ${err.message}`);
+        });
+      }
+    }
 
     // Save completion summary to task notes
     if (task) {

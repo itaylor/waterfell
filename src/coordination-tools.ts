@@ -32,6 +32,11 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
 
   const assignTaskParams = z.object({
     title: z.string().describe("Task title"),
+    brief: z
+      .string()
+      .describe(
+        "Task brief in markdown format. Should include: Objective, Required Actions, Deliverables, Definition of Done, and any relevant context or constraints.",
+      ),
     assignee: z.string().describe("Agent name to assign to"),
     phase: z.string().describe("Phase this task belongs to"),
     scopeRepos: z
@@ -61,9 +66,7 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
   });
 
   const hireTeamMemberParams = z.object({
-    role: z
-      .string()
-      .describe("Role ID (e.g. 'ui_engineer', 'backend_engineer')"),
+    role: z.string().describe("Role ID (e.g. 'engineer', 'architect')"),
     scopeRepos: z
       .array(z.string())
       .describe("Repository IDs this agent will work in"),
@@ -172,13 +175,14 @@ export function createCoordinationTools(config: CoordinationToolsConfig) {
 
     assign_task: {
       description:
-        "Create and assign a task to an agent. Manager only. The agent must already be instantiated. Requires a task brief to be written first.",
+        "Create and assign a task to an agent. Manager only. The agent must already be instantiated. Provide a detailed task brief with objectives, required actions, and definition of done.",
       inputSchema: assignTaskParams,
       execute: async (args: z.infer<typeof assignTaskParams>) => {
-        const { title, assignee, phase, scopeRepos, dependsOn } = args;
+        const { title, brief, assignee, phase, scopeRepos, dependsOn } = args;
         await orchestrator.loadProject(projectId);
         const taskId = await orchestrator.assignTask(
           title,
+          brief,
           assignee,
           phase,
           scopeRepos,
