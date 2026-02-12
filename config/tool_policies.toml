@@ -24,6 +24,9 @@ default_allow = [
   "tell",
   "teammates",
 
+  # Web Search
+  "search_web",
+
   # Task management
   "mark_task_complete",
   "end_the_day"

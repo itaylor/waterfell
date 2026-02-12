@@ -5,7 +5,7 @@ import { anthropic } from "@ai-sdk/anthropic";
 import { ollama } from "ai-sdk-ollama";
 import { generateText } from "ai";
 import { config as loadEnv } from "dotenv";
-import { createMCPClient } from "@ai-sdk/mcp";
+import { createMCPClient, MCPClient } from "@ai-sdk/mcp";
 import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import * as path from "path";
 import { fileURLToPath } from "url";
@@ -37,7 +37,8 @@ export interface AgentSession {
 
 export class AgentRunner {
   private config: AgentRunnerConfig;
-  private mcpClient: any = null;
+  private mcpClient: MCPClient | null = null;
+  private tavilyMcpClient: MCPClient | null = null;
   private isCleaningUp: boolean = false;
 
   constructor(config?: AgentRunnerConfig) {
@@ -147,6 +148,13 @@ export class AgentRunner {
       }),
     });
 
+    this.tavilyMcpClient = await createMCPClient({
+      transport: {
+        type: "http",
+        url: `https://mcp.tavily.com/mcp/?tavilyApiKey=${process.env.TAVILY_API_KEY}`,
+      },
+    });
+
     console.log(`Connected to agent-mcp server`);
   }
 
@@ -193,7 +201,15 @@ export class AgentRunner {
 
     try {
       // Get file operation tools from MCP client
-      const mcpTools = this.mcpClient ? await this.mcpClient.tools() : {};
+      const localMcpTools = this.mcpClient ? await this.mcpClient.tools() : {};
+      const tavilyMcpTools = this.tavilyMcpClient
+        ? await this.tavilyMcpClient.tools()
+        : {};
+      const mcpTools = { ...localMcpTools };
+      if (tavilyMcpTools["tavily_search"]) {
+        // We call tavily_search "search_web", because we may swap it for a different provider.
+        mcpTools["search_web"] = tavilyMcpTools["tavily_search"];
+      }
       console.log(`MCP tools available:`, Object.keys(mcpTools).join(", "));
 
       // Filter MCP tools if allowed tools list provided
