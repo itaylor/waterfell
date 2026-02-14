@@ -27,6 +27,7 @@
     "@ai-sdk/openai": "^3.0.25",
     "@iarna/toml": "^2.2.5",
     "@modelcontextprotocol/sdk": "^1.0.4",
+    "@waterfell/agentic-loop": "file:./packages/agentic-loop",
     "ai": "^6.0.0",
     "ai-sdk-ollama": "^3.0.0",
     "capnweb": "^0.4.0",
