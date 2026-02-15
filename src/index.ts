@@ -1,7 +1,6 @@
 // Main entry point and CLI for Waterfell orchestrator
 
 import { Orchestrator } from "./orchestrator.js";
-import { AgentRunner } from "./agent-runner.js";
 import { WaterfellServer } from "./server.js";
 
 import * as path from "path";
@@ -98,38 +97,20 @@ async function main() {
         }
         await orchestrator.initialize();
         await orchestrator.loadProject(runProjectId);
-        const runState = await orchestrator.getProjectState();
-        const agent = runState.agents.find((a) => a.name === runAgentName);
-        if (!agent) {
-          console.error(`Agent ${runAgentName} not found`);
-          process.exit(1);
-        }
-        const agentContext =
-          await orchestrator.generateAgentContext(runAgentName);
 
-        const runner = new AgentRunner();
-        await runner.initialize();
+        const initialMessage =
+          args[3] || "Begin working on your assigned task.";
 
-        try {
-          const initialMessage =
-            args[3] || "Begin working on your assigned task.";
+        console.log(`\nRunning agent: ${runAgentName}`);
+        console.log(`Initial message: ${initialMessage}\n`);
 
-          console.log(`\nRunning agent: ${runAgentName}`);
-          console.log(`Initial message: ${initialMessage}\n`);
+        const output = await orchestrator.runAgentSession(
+          runAgentName,
+          initialMessage,
+        );
 
-          const output = await runner.runAgent({
-            agentName: runAgentName,
-            agentContext: agentContext,
-            initialMessage: initialMessage,
-            projectId: runProjectId,
-            agentDay: agent.day,
-          });
-
-          console.log("\n--- AGENT OUTPUT ---\n");
-          console.log(output);
-        } finally {
-          await runner.cleanup();
-        }
+        console.log("\n--- AGENT OUTPUT ---\n");
+        console.log(output);
         break;
 
       case "status":

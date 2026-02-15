@@ -6,7 +6,7 @@ import { ConfigLoader } from "./config-loader.js";
 import { StateManager } from "./state-manager.js";
 import { ProjectCreator } from "./project-creator.js";
 import { AgentContextAssembler } from "./agent-context.js";
-import { AgentRunner } from "./agent-runner.js";
+import { runWaterfellAgentSession } from "./agent-session-wrapper.js";
 import { createCoordinationTools } from "./coordination-tools.js";
 import { filterToolsByPolicy } from "./tool-filter.js";
 import {
@@ -26,7 +26,6 @@ export class Orchestrator {
   private configLoader: ConfigLoader;
   private projectCreator: ProjectCreator;
   private agentContextAssembler: AgentContextAssembler;
-  private agentRunner: AgentRunner;
 
   // Cached configs
   private workspace: WorkspaceConfig | null = null;
@@ -42,7 +41,6 @@ export class Orchestrator {
     this.configLoader = new ConfigLoader(waterfellRoot);
     this.projectCreator = new ProjectCreator(waterfellRoot);
     this.agentContextAssembler = new AgentContextAssembler(waterfellRoot);
-    this.agentRunner = new AgentRunner();
   }
 
   // Initialize orchestrator by loading configs
@@ -55,7 +53,6 @@ export class Orchestrator {
     this.toolPolicy = configs.toolPolicy;
 
     await this.projectCreator.initialize();
-    await this.agentRunner.initialize();
     console.log("Orchestrator initialized");
   }
 
@@ -889,6 +886,7 @@ ${completionSummary}
   async runAgentSession(
     agentName: string,
     initialMessage: string,
+    onTranscriptUpdate?: any,
   ): Promise<string> {
     if (!this.stateManager || !this.toolPolicy) {
       throw new Error("Orchestrator not fully initialized");
@@ -928,8 +926,8 @@ ${completionSummary}
       toolPolicy: this.toolPolicy,
     });
 
-    // Run agent session
-    const output = await this.agentRunner.runAgent({
+    // Run agent session using agentic-loop wrapper
+    const result = await runWaterfellAgentSession({
       agentName: agentName,
       agentContext,
       initialMessage,
@@ -937,8 +935,10 @@ ${completionSummary}
       allowedTools: allowedToolNames,
       projectId: state.project_id,
       agentDay: agent.day,
+      maxTurns: 50,
+      onTranscriptUpdate,
     });
 
-    return output;
+    return result.finalOutput;
   }
 }

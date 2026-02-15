@@ -6,9 +6,6 @@ import cors from "cors";
 import { WebSocketServer } from "ws";
 import { newWebSocketRpcSession } from "capnweb";
 import { Orchestrator } from "./orchestrator.js";
-import { AgentRunner } from "./agent-runner.js";
-import { createCoordinationTools } from "./coordination-tools.js";
-import { filterToolsByPolicy } from "./tool-filter.js";
 import { BigBossAPIServer } from "./api-server.js";
 import type { BigBossUINotifications } from "./api-types.js";
 
@@ -20,7 +17,6 @@ export interface ServerConfig {
 export class WaterfellServer {
   private app: express.Application;
   private orchestrator: Orchestrator;
-  private agentRunner: AgentRunner;
   private config: ServerConfig;
   private server: any;
   private wss: WebSocketServer | null = null;
@@ -30,7 +26,6 @@ export class WaterfellServer {
     this.config = config;
     this.app = express();
     this.orchestrator = new Orchestrator(config.waterfellRoot);
-    this.agentRunner = new AgentRunner();
 
     this.setupMiddleware();
     this.setupRoutes();
@@ -76,74 +71,33 @@ export class WaterfellServer {
 
       await this.orchestrator.loadProject(projectId as string);
 
-      // Get agent and state to determine role and phase
-      const state = await this.orchestrator.getProjectState();
-      const agent = state.agents.find((a) => a.name === agentName);
-      if (!agent) {
-        res.status(404).json({ error: `Agent ${agentName} not found` });
-        return;
-      }
-
-      // Generate agent context
-      const agentContext = await this.orchestrator.generateAgentContext(
-        agentName as string,
-      );
-
-      // Create coordination tools for this agent
-      const coordinationTools = createCoordinationTools({
-        orchestrator: this.orchestrator,
-        projectId: projectId as string,
-        agentName: agentName as string,
-      });
-
-      // Get tool policy config
-      const toolPolicy = this.orchestrator.getToolPolicy();
-      if (!toolPolicy) {
-        res.status(500).json({ error: "Tool policy not loaded" });
-        return;
-      }
-
-      // Get allowed tools for this role/phase
-      const { getAllowedTools } = await import("./tool-filter.js");
-      const allowedToolNames = getAllowedTools({
-        role: agent.role,
-        phase: state.current_phase,
-        toolPolicy,
-      });
-
-      // Filter coordination tools by policy
-      const filteredCoordinationTools = filterToolsByPolicy(coordinationTools, {
-        role: agent.role,
-        phase: state.current_phase,
-        toolPolicy,
-      });
-
       // Get transcript update callback from API server
       const onTranscriptUpdate = this.apiServer
         ? (metadata: any) => {
             if (this.apiServer) {
               const callback = this.apiServer.getTranscriptUpdateCallback();
-              callback(
-                projectId as string,
-                agentName as string,
-                agent.day,
-                metadata,
-              );
+              const state = this.orchestrator.getProjectState();
+              state.then((s) => {
+                const agent = s.agents.find((a) => a.name === agentName);
+                if (agent) {
+                  callback(
+                    projectId as string,
+                    agentName as string,
+                    agent.day,
+                    metadata,
+                  );
+                }
+              });
             }
           }
         : undefined;
 
-      // Run agent session with filtered tools
-      const output = await this.agentRunner.runAgent({
-        agentName: agentName as string,
-        agentContext,
-        initialMessage: message || "Begin working on your assigned task.",
-        coordinationTools: filteredCoordinationTools,
-        allowedTools: allowedToolNames,
-        projectId: projectId as string,
-        agentDay: agent.day,
+      // Delegate to orchestrator which now handles everything
+      const output = await this.orchestrator.runAgentSession(
+        agentName as string,
+        message || "Begin working on your assigned task.",
         onTranscriptUpdate,
-      });
+      );
 
       res.json({
         success: true,
@@ -157,7 +111,6 @@ export class WaterfellServer {
 
   async start(): Promise<void> {
     await this.orchestrator.initialize();
-    await this.agentRunner.initialize();
 
     // Create API server instance
     this.apiServer = new BigBossAPIServer(
@@ -214,8 +167,6 @@ export class WaterfellServer {
   }
 
   async stop(): Promise<void> {
-    await this.agentRunner.cleanup();
-
     // Close WebSocket server
     if (this.wss) {
       this.wss.close();

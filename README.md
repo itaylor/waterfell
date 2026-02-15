@@ -77,9 +77,12 @@ node dist/index.js status <project-id>
 
 ## Architecture
 
+For detailed information on the agentic loop integration, see [docs/agentic-loop-integration.md](docs/agentic-loop-integration.md).
+
 - **Orchestrator** (TypeScript) - Deterministic state machine that maintains canonical state
 - **HTTP Server** (Express) - Provides API for running agents and UI integration
-- **Agent Runner** - Executes multi-turn agent conversations with tool calling
+- **Agent Session Wrapper** - Integrates @waterfell/agentic-loop library with Waterfell tools and persistence
+- **@waterfell/agentic-loop** - Reusable agentic loop library (multi-turn conversations with tool calling)
 - **State Manager** - Reads/writes `state.toml` and `events.jsonl`
 - **Agent Context Assembler** - Builds system prompts for agent sessions
 - **Project Creator** - Implements bootstrap sequence
@@ -120,8 +123,9 @@ Implemented:
 - ✅ Agent lifecycle (hiring, day tracking, retirement)
 - ✅ Config system (workspace, roles, phases, tool policies)
 - ✅ HTTP server for agent execution
-- ✅ LLM integration (Ollama via Vercel AI SDK)
+- ✅ LLM integration (OpenAI, Anthropic, Ollama via @waterfell/agentic-loop)
 - ✅ **Multi-turn agent conversations** with tool calling
+- ✅ **Agentic loop library** - Extracted to reusable @waterfell/agentic-loop package
 - ✅ **Tool policy enforcement** (role/phase-based filtering)
 - ✅ **Coordination tools**: ask, tell, teammates, hire_team_member, assign_task, mark_task_complete, end_the_day, complete_phase
 - ✅ **File operation tools** via agent-mcp (list_dir, read_file, create_file, apply_patch, etc.)
@@ -151,8 +155,12 @@ node dist/index.js status <project-id>
 ```
 
 Configuration (environment variables):
+- `AI_PROVIDER` - LLM provider: "ollama", "openai", or "anthropic" (default: "ollama")
+- `AI_MODEL` - Model name (default varies by provider)
+- `AI_API_KEY` - API key for OpenAI/Anthropic (not needed for Ollama)
 - `OLLAMA_BASE_URL` - Ollama server URL (default: "http://127.0.0.1:11434")
-- `OLLAMA_MODEL` - Model name (default: "gpt-oss:20b-128k")
+- `AGENT_MCP_DOCKER_IMAGE` - Docker image for agent-mcp (default: "node:24")
+- `TAVILY_API_KEY` - API key for Tavily web search (optional)
 
 What works now:
 - Manager agent completes bootstrap (creates charter, contract, hires team)
@@ -166,6 +174,13 @@ What works now:
 Next steps:
 - Multi-project support (UI already supports it)
 - Agent-to-agent communication (delivering tells to active sessions)
-- Summary generation on end_the_day
+- Summary generation on end_the_day (agentic-loop supports this via callbacks)
 - Phase contract declaration and transitions
 - UI components for viewing structured transcripts
+- Session resumption (agentic-loop supports this - needs integration)
+
+## Documentation
+
+- [Agentic Loop Integration Guide](docs/agentic-loop-integration.md) - Advanced features and configuration
+- [Migration Complete](MIGRATION_COMPLETE.md) - Details of the agentic-loop migration
+- [Waterfell Specification](waterfell-spec.md) - Complete architecture specification
