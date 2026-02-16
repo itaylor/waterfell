@@ -11,7 +11,6 @@ import {
   RepoState,
   PhaseContract,
   AgentRecord,
-  TaskRecord,
   WorkspaceConfig,
   RolesConfig,
   PhasesConfig,
@@ -78,8 +77,9 @@ export class ProjectCreator {
     // Step 4: Instantiate Manager agent
     const managerName = await this.instantiateManager(state, stateManager);
 
-    // Step 5: Create Manager's bootstrap task
-    await this.createBootstrapTask(projectId, managerName, state, stateManager);
+    // Note: No bootstrap task (T-0000) is created here.
+    // Phase execution (hiring session + team work) is triggered separately
+    // via the phase-executor module.
 
     console.log(`Project ${projectId} created successfully`);
     console.log(`Manager agent: ${managerName}`);
@@ -292,154 +292,6 @@ export class ProjectCreator {
     await fs.mkdir(summariesPath, { recursive: true });
 
     return managerName;
-  }
-
-  // Step 5: Create Manager's bootstrap task
-  private async createBootstrapTask(
-    projectId: string,
-    managerName: string,
-    state: ProjectState,
-    stateManager: StateManager,
-  ): Promise<void> {
-    const taskId = "T-0000";
-    const now = new Date().toISOString();
-
-    const task: TaskRecord = {
-      id: taskId,
-      title: "Bootstrap: draft charter, requirements contract, and hire team",
-      phase: state.current_phase,
-      status: "active",
-      assignee: managerName,
-      scope_repos: [],
-      depends_on: [],
-      brief_path: `projects/${projectId}/tasks/${taskId}/brief.md`,
-      notes_path: `projects/${projectId}/tasks/${taskId}/notes.md`,
-      created_at: now,
-      created_by: "Orchestrator",
-    };
-
-    await stateManager.updateState((s) => {
-      s.tasks.push(task);
-      const manager = s.agents.find((a) => a.name === managerName);
-      if (manager) {
-        manager.current_task_id = taskId;
-      }
-    });
-
-    await stateManager.logEvent("task_created", "Orchestrator", {
-      task_id: taskId,
-      title: task.title,
-    });
-
-    await stateManager.logEvent("task_assigned", "Orchestrator", {
-      task_id: taskId,
-      assignee: managerName,
-    });
-
-    // Create task directories and placeholder files
-    const taskDir = path.join(
-      this.waterfellRoot,
-      `projects/${projectId}/tasks/${taskId}`,
-    );
-    await fs.mkdir(taskDir, { recursive: true });
-
-    // Load available roles from config
-    const rolesList = this.roles!.roles.map(
-      (r) => `- ${r.id}: ${r.display_name}`,
-    ).join("\n");
-
-    const briefContent = `# Task Brief — ${taskId}: ${task.title}
-
-## Objective
-Bootstrap the project by:
-1. Creating foundational documents (charter and requirements phase contract)
-2. Hiring the team needed for requirements gathering
-3. Assigning requirements-gathering tasks (NOT implementation tasks)
-
-Remember: We are in the REQUIREMENTS phase. The goal is to understand what needs to be done, not to do it yet.
-
-## Available Roles
-${rolesList}
-
-## Required Actions (in order)
-
-### Step 1: Write Project Documents
-Use \`create_file\` tool to write these files with actual content:
-
-1. **Project Charter** (${state.project_charter_path})
-   - Goals: What we're trying to achieve
-   - Non-goals: What's explicitly out of scope
-   - Constraints: Technical/business limitations
-   - Success metrics: How we'll know we succeeded
-
-2. **Requirements Phase Contract** (${state.phase_contracts[0].contract_path})
-   - Phase objectives: What questions need answering in requirements
-   - Required evidence: What artifacts prove requirements are complete
-   - Expected roles: Who will work on requirements gathering
-
-### Step 2: Hire Team Members
-Use \`hire_team_member\` tool to hire appropriate roles from the list above.
-- Choose roles based on what's needed for requirements gathering
-- Hire each role only ONCE
-- If you get "Already have agent" error, that role is already hired - skip it
-
-### Step 3: Assign Requirements-Gathering Tasks
-Use \`assign_task\` tool to create tasks for requirements work. The \`assign_task\` tool now requires a \`brief\` parameter with the full task description.
-
-**IMPORTANT**: Requirements phase tasks should focus on UNDERSTANDING, not BUILDING:
-
-Good requirements tasks:
-- "Research current dependency versions and document findings"
-- "Identify breaking changes between React 18 and 19"
-- "Create compatibility matrix for React/immer combinations"
-- "Document current usage patterns in codebase"
-- "List migration blockers and risks"
-
-BAD tasks for requirements phase:
-- ❌ "Upgrade React to version 19" (this is implementation)
-- ❌ "Update package.json" (this is implementation)
-- ❌ "Fix breaking changes" (this is test_fix phase)
-
-Each task brief should include:
-- **Objective**: What question needs answering
-- **Required Actions**: Specific research/documentation steps
-- **Deliverables**: What artifacts to create (usually documents)
-- **Definition of Done**: Clear completion criteria
-
-### Step 4: Complete Bootstrap
-Call \`mark_task_complete\` with a summary of what was accomplished.
-
-## Definition of Done
-- ✓ Charter file exists with goals, non-goals, constraints, and success metrics
-- ✓ Phase contract file exists and declares requirements phase objectives
-- ✓ Team members hired using \`hire_team_member\` tool
-- ✓ Requirements-gathering tasks created and assigned using \`assign_task\` tool (with full briefs)
-- ✓ All assigned tasks focus on understanding/documenting, NOT implementing
-- ✓ This task (T-0000) marked complete with \`mark_task_complete\`
-
-## Context
-Project: ${state.project_name}
-
-## Critical Reminders
-- WRITE the charter and contract files FIRST using \`create_file\` - don't just plan them
-- REQUIREMENTS phase = understanding and planning, not building
-- Each \`assign_task\` call MUST include a detailed \`brief\` parameter
-- Don't assign implementation work until we reach the implementation phase
-- Use the tools - writing about what should happen is not sufficient
-`;
-
-    await fs.writeFile(
-      path.join(this.waterfellRoot, task.brief_path),
-      briefContent,
-      "utf-8",
-    );
-    await fs.writeFile(
-      path.join(this.waterfellRoot, task.notes_path),
-      "",
-      "utf-8",
-    );
-
-    console.log(`Created bootstrap task ${taskId} for ${managerName}`);
   }
 
   // Helper: allocate unique name for agent

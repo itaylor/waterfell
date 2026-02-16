@@ -2,6 +2,7 @@
 
 import { Orchestrator } from "./orchestrator.js";
 import { WaterfellServer } from "./server.js";
+import type { PhaseResult } from "./phase-executor.js";
 
 import * as path from "path";
 import * as fs from "fs/promises";
@@ -86,31 +87,37 @@ async function main() {
         console.log(context);
         break;
 
-      case "run-agent":
-        const runProjectId = args[1];
-        const runAgentName = args[2];
-        if (!runProjectId || !runAgentName) {
-          console.error(
-            "Usage: waterfell run-agent <project-id> <agent-name> [message]",
-          );
+      case "run-phase":
+        const runPhaseProjectId = args[1];
+        if (!runPhaseProjectId) {
+          console.error("Usage: waterfell run-phase <project-id>");
           process.exit(1);
         }
         await orchestrator.initialize();
-        await orchestrator.loadProject(runProjectId);
+        await orchestrator.loadProject(runPhaseProjectId);
 
-        const initialMessage =
-          args[3] || "Begin working on your assigned task.";
-
-        console.log(`\nRunning agent: ${runAgentName}`);
-        console.log(`Initial message: ${initialMessage}\n`);
-
-        const output = await orchestrator.runAgentSession(
-          runAgentName,
-          initialMessage,
+        const phaseState = await orchestrator.getProjectState();
+        console.log(
+          `\nRunning phase: ${phaseState.current_phase} for project ${runPhaseProjectId}`,
         );
 
-        console.log("\n--- AGENT OUTPUT ---\n");
-        console.log(output);
+        const phaseResult = await orchestrator.executeCurrentPhase();
+        printPhaseResult(phaseResult);
+        break;
+
+      case "run-project":
+        const runFullProjectId = args[1];
+        if (!runFullProjectId) {
+          console.error("Usage: waterfell run-project <project-id>");
+          process.exit(1);
+        }
+        await orchestrator.initialize();
+        await orchestrator.loadProject(runFullProjectId);
+
+        console.log(`\nRunning all phases for project ${runFullProjectId}`);
+
+        const fullResult = await orchestrator.runFullProject();
+        printPhaseResult(fullResult);
         break;
 
       case "status":
@@ -182,7 +189,7 @@ async function main() {
         await orchestrator.initialize();
         await orchestrator.loadProject(replyProjectId);
 
-        // Get the original message to know who to reply to
+        // Get the original message to know who asked
         const replyState = await orchestrator.getProjectState();
         const originalAsk = (replyState.messages || []).find(
           (m) => m.id === replyMessageId,
@@ -193,16 +200,16 @@ async function main() {
           process.exit(1);
         }
 
-        // Send reply with correct recipient
-        const sentMessageId = await orchestrator.tell(
-          "BigBoss",
-          originalAsk.from,
-          replyMessage,
-          replyMessageId,
+        console.log(
+          `\nDelivering reply to ${originalAsk.from} and resuming...`,
         );
 
-        console.log(`\nReply sent to ${originalAsk.from} (${sentMessageId})`);
-        console.log(`Agent should now be unblocked and can continue working.`);
+        const resumeResult = await orchestrator.deliverReplyAndResume(
+          replyMessageId,
+          replyMessage,
+        );
+
+        printPhaseResult(resumeResult);
         break;
 
       case "help":
@@ -214,11 +221,12 @@ Commands:
   start-server [port]                     Start HTTP server (default port: 3000)
   init                                    Initialize workspace structure
   create-project <name> [desc]            Create a new project
+  run-phase <project>                     Execute the current phase (hiring + team)
+  run-project <project>                   Run all phases to completion
   generate-context <project> <agent>      Generate agent context for agent
-  run-agent <project> <agent> [msg]       Run an agent session
   status <project>                        Show project status
   inbox <project>                         Show pending asks for Big Boss
-  reply <project> <message-id> <message>  Reply to an ask
+  reply <project> <message-id> <message>  Reply to an ask and resume
   help                                    Show this help
         `);
         break;
@@ -229,6 +237,27 @@ Commands:
       console.error(error.stack);
     }
     process.exit(1);
+  }
+}
+
+function printPhaseResult(result: PhaseResult): void {
+  console.log(`\n--- Phase Result ---`);
+  console.log(`  Phase: ${result.phase}`);
+  console.log(`  Complete: ${result.complete}`);
+  console.log(`  Iterations: ${result.iterations}`);
+  console.log(`  Transitioned: ${result.transitioned}`);
+  if (result.nextPhase) {
+    console.log(`  Next phase: ${result.nextPhase}`);
+  }
+  if (result.blockedAgents.length > 0) {
+    console.log(`\n  Blocked agents (waiting for BigBoss):`);
+    for (const blocked of result.blockedAgents) {
+      console.log(`    - ${blocked.agentId} (message ${blocked.messageId})`);
+      console.log(`      Question: ${blocked.question.substring(0, 200)}`);
+    }
+    console.log(
+      `\n  Use: waterfell reply <project-id> <message-id> "Your answer"`,
+    );
   }
 }
 

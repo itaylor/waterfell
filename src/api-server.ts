@@ -140,27 +140,8 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         initial_constraints: request.initial_constraints,
       });
 
-      // Auto-start the Manager agent to begin the bootstrap task
-      try {
-        const state = await this.orchestrator.getProjectState();
-        const manager = state.agents.find((a) => a.role === "manager");
-        if (manager) {
-          console.log(`Auto-starting Manager agent: ${manager.name}`);
-          // Trigger agent execution asynchronously (don't wait for it)
-          this.orchestrator
-            .runAgentSession(
-              manager.name,
-              "Begin working on your bootstrap task.",
-            )
-            .catch((err) => {
-              console.error(`Failed to auto-start Manager: ${err.message}`);
-            });
-        }
-      } catch (err: any) {
-        console.error(
-          `Failed to auto-start Manager after project creation: ${err.message}`,
-        );
-      }
+      // Project created with manager agent. Phase execution is now
+      // triggered separately via run-phase / run-project endpoints.
 
       return {
         project_id: projectId,
@@ -410,80 +391,44 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         throw new Error(`Message ${messageId} has already been answered`);
       }
 
-      // Load the original question content
-      const questionPath = path.join(
-        this.waterfellRoot,
-        originalMessage.message_path,
+      // Deliver reply and resume team execution
+      console.log(
+        `Delivering BigBoss reply to ${originalMessage.from} and resuming...`,
       );
-      let originalQuestion = "";
-      try {
-        const content = await fs.readFile(questionPath, "utf-8");
-        // Extract just the message content (skip the header)
-        const lines = content.split("\n");
-        const messageStart = lines.findIndex((l) => l.trim() === "") + 1;
-        originalQuestion = lines.slice(messageStart).join("\n").trim();
-      } catch (err) {
-        console.error(
-          `Could not load original question ${originalMessage.message_path}`,
-        );
-      }
-
-      // Send reply as BigBoss
-      await this.orchestrator.tell(
-        "BigBoss",
-        originalMessage.from,
-        reply,
-        messageId,
-      );
-
-      // Auto-resume the agent's session now that their ask is answered
-      const agentName = originalMessage.from;
-      console.log(`Auto-resuming ${agentName} after answering their ask`);
-
-      // Include context about what was asked
-      const resumeMessage = originalQuestion
-        ? `Your question was answered by Big Boss.
-
-Original question: ${originalQuestion}
-
-Big Boss reply: ${reply}
-
-You may now continue with your task.`
-        : `Your ask has been answered by Big Boss: ${reply}`;
 
       // Run asynchronously so the UI response isn't blocked
       this.orchestrator
-        .runAgentSession(agentName, resumeMessage)
-        .catch((err) => {
-          console.error(
-            `Failed to auto-resume ${agentName} after reply: ${err.message}`,
+        .deliverReplyAndResume(messageId, reply)
+        .then((result) => {
+          console.log(
+            `Phase resumed after reply: complete=${result.complete}, blocked=${result.blockedAgents.length}`,
           );
+        })
+        .catch((err: any) => {
+          console.error(`Failed to resume after reply: ${err.message}`);
         });
     })();
   }
 
-  async runAgent(
-    projectId: string,
-    agentName: string,
-    _message?: string,
-  ): Promise<AgentRunResult> {
+  async runPhase(projectId: string): Promise<AgentRunResult> {
     return logError(async () => {
       await this.orchestrator.loadProject(projectId);
-      const state = await this.orchestrator.getProjectState();
 
-      const agent = state.agents.find((a) => a.name === agentName);
-      if (!agent) {
-        return {
-          success: false,
-          error: `Agent ${agentName} not found`,
-        };
-      }
+      // Run phase execution asynchronously
+      this.orchestrator
+        .executeCurrentPhase()
+        .then((result) => {
+          console.log(
+            `Phase ${result.phase} complete=${result.complete}, blocked=${result.blockedAgents.length}`,
+          );
+        })
+        .catch((err: any) => {
+          console.error(`Phase execution failed: ${err.message}`);
+        });
 
-      // This would typically be called via the HTTP endpoint
-      // For now, return success to indicate the request was received
       return {
         success: true,
-        output: `Agent ${agentName} execution initiated`,
+        output: `Phase execution initiated`,
       };
     })();
   }

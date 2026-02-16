@@ -1,5 +1,5 @@
 // HTTP server for Waterfell orchestrator
-// Provides coordination tool endpoints and UI API
+// Provides phase execution endpoints and UI API
 
 import express, { Request, Response } from "express";
 import cors from "cors";
@@ -8,6 +8,7 @@ import { newWebSocketRpcSession } from "capnweb";
 import { Orchestrator } from "./orchestrator.js";
 import { BigBossAPIServer } from "./api-server.js";
 import type { BigBossUINotifications } from "./api-types.js";
+import type { PhaseResult } from "./phase-executor.js";
 
 export interface ServerConfig {
   port: number;
@@ -48,10 +49,20 @@ export class WaterfellServer {
       res.json({ status: "ok" });
     });
 
-    // Agent execution endpoints
+    // Phase execution endpoints
     this.app.post(
-      "/api/projects/:projectId/agents/:agentName/run",
-      this.handleRunAgent.bind(this),
+      "/api/projects/:projectId/run-phase",
+      this.handleRunPhase.bind(this),
+    );
+
+    this.app.post(
+      "/api/projects/:projectId/run-project",
+      this.handleRunProject.bind(this),
+    );
+
+    this.app.post(
+      "/api/projects/:projectId/reply",
+      this.handleReply.bind(this),
     );
 
     // Serve UI static files
@@ -63,50 +74,68 @@ export class WaterfellServer {
     });
   }
 
-  // Agent execution handler
-  private async handleRunAgent(req: Request, res: Response): Promise<void> {
+  // Execute the current phase (hiring + team execution)
+  private async handleRunPhase(req: Request, res: Response): Promise<void> {
     try {
-      const { projectId, agentName } = req.params;
-      const { message } = req.body;
+      const { projectId } = req.params;
+      await this.orchestrator.loadProject(projectId as string);
+
+      const result = await this.orchestrator.executeCurrentPhase();
+      res.json(this.formatPhaseResult(result));
+    } catch (error: any) {
+      console.error("Error in handleRunPhase:", error);
+      res.status(500).json({ error: error.message });
+    }
+  }
+
+  // Run all phases to completion
+  private async handleRunProject(req: Request, res: Response): Promise<void> {
+    try {
+      const { projectId } = req.params;
+      await this.orchestrator.loadProject(projectId as string);
+
+      const result = await this.orchestrator.runFullProject();
+      res.json(this.formatPhaseResult(result));
+    } catch (error: any) {
+      console.error("Error in handleRunProject:", error);
+      res.status(500).json({ error: error.message });
+    }
+  }
+
+  // Deliver a BigBoss reply and resume execution
+  private async handleReply(req: Request, res: Response): Promise<void> {
+    try {
+      const { projectId } = req.params;
+      const { messageId, reply } = req.body;
+
+      if (!messageId || !reply) {
+        res.status(400).json({ error: "messageId and reply are required" });
+        return;
+      }
 
       await this.orchestrator.loadProject(projectId as string);
 
-      // Get transcript update callback from API server
-      const onTranscriptUpdate = this.apiServer
-        ? (metadata: any) => {
-            if (this.apiServer) {
-              const callback = this.apiServer.getTranscriptUpdateCallback();
-              const state = this.orchestrator.getProjectState();
-              state.then((s) => {
-                const agent = s.agents.find((a) => a.name === agentName);
-                if (agent) {
-                  callback(
-                    projectId as string,
-                    agentName as string,
-                    agent.day,
-                    metadata,
-                  );
-                }
-              });
-            }
-          }
-        : undefined;
-
-      // Delegate to orchestrator which now handles everything
-      const output = await this.orchestrator.runAgentSession(
-        agentName as string,
-        message || "Begin working on your assigned task.",
-        onTranscriptUpdate,
+      const result = await this.orchestrator.deliverReplyAndResume(
+        messageId,
+        reply,
       );
-
-      res.json({
-        success: true,
-        output,
-      });
+      res.json(this.formatPhaseResult(result));
     } catch (error: any) {
-      console.error("Error in handleRunAgent:", error);
+      console.error("Error in handleReply:", error);
       res.status(500).json({ error: error.message });
     }
+  }
+
+  private formatPhaseResult(result: PhaseResult) {
+    return {
+      success: true,
+      complete: result.complete,
+      phase: result.phase,
+      iterations: result.iterations,
+      transitioned: result.transitioned,
+      nextPhase: result.nextPhase,
+      blockedAgents: result.blockedAgents,
+    };
   }
 
   async start(): Promise<void> {

@@ -71,14 +71,38 @@ It:
 * Prepares agent contexts (system prompts)
 * Gates tool access by role and phase
 * Records all state changes
+* Delegates phase execution to the **Phase Executor**, which coordinates hiring sessions and team runs
 
 It does **not**:
 
 * Interpret natural language
-* Decide what is “done”
+* Decide what is "done"
 * Enforce best practices
 
-Think of it as a **state machine + prompt assembler**.
+Think of it as a **state machine + prompt assembler + phase coordinator**.
+
+---
+
+#### 5) **@waterfell/agentic-team (Library)**
+
+A reusable library for coordinating a team of AI agents working toward a shared goal. During each phase's team execution stage:
+
+* The Manager agent assigns tasks and coordinates the team
+* Team members execute tasks autonomously
+* Built-in ask/tell messaging handles inter-agent and BigBoss communication
+* Agents suspend when blocked and resume when replies arrive
+* The library runs an autonomous loop until the goal is complete or agents are blocked on external input
+
+Waterfell uses agentic-team as a generic coordination engine — all Waterfell-specific context (memories, charters, phase contracts) is assembled into system prompts by the orchestrator before being passed to the library.
+
+---
+
+#### 6) **@waterfell/agentic-loop (Library)**
+
+A reusable library for running single-agent multi-turn LLM conversations with tool calling. Used by:
+
+* The hiring session (Manager decides team composition in a single agentic-loop call)
+* agentic-team internally (each agent's work session is an agentic-loop call)
 
 ---
 
@@ -367,6 +391,18 @@ waterfell/
           brief.md
           notes.md
 
+      messages/
+        M-0001.md            # ask/tell message content
+        M-0002.md
+
+      conversations/         # agentic-team conversation histories (for resumption)
+        requirements/
+          Morgan#1.json
+          Bailey#1.json
+        design/
+          Morgan#1.json
+          ...
+
       decisions/
         D-0001/
           question.md
@@ -588,64 +624,57 @@ deny = ["tool_id"]        # optional
 
 ---
 
-### A.2.2 Coordination MCP tools
+### A.2.2 Coordination tools
 
-| Tool                 | Role              | Semantics                     |
-| -------------------- | ----------------- | ----------------------------- |
-| `teammates`          | all               | returns active roster         |
-| `ask`                | all               | ask another agent or Big Boss |
-| `tell`               | all               | send message (reply or unsolicited) |
-| `hire_team_member`   | Manager, Big Boss | hire new team member with role |
-| `assign_task`        | Manager, Big Boss | creates task with brief       |
-| `mark_task_complete` | all               | agent claims completion       |
-| `end_the_day`        | all               | produce resumable summary     |
-| `complete_phase`     | Manager, Big Boss | complete phase and advance    |
-| `git_commit`         | all (if enabled)  | create git commit             |
+Coordination tools are provided by the `@waterfell/agentic-team` library automatically during team execution. During the hiring session, only `hire_team_member` is provided by Waterfell.
+
+**Hiring session tools** (provided by Waterfell's phase-executor):
+
+| Tool                 | Role    | Semantics                             |
+| -------------------- | ------- | ------------------------------------- |
+| `hire_team_member`   | Manager | hire new team member with role        |
+| `task_complete`      | Manager | end the hiring session (built-in)     |
+
+**Team execution tools** (provided automatically by agentic-team):
+
+| Tool                          | Role    | Semantics                                      |
+| ----------------------------- | ------- | ---------------------------------------------- |
+| `ask`                         | all     | ask another agent or Big Boss (suspends)        |
+| `tell`                        | all     | send message (reply or unsolicited)             |
+| `get_task_brief`              | members | re-read current task details                    |
+| `check_team_status`           | Manager | see all agents and tasks                        |
+| `assign_task`                 | Manager | creates task and assigns to team member         |
+| `wait_for_task_completions`   | Manager | suspend until assigned tasks complete            |
+| `task_complete`               | all     | complete current task (members) or goal (Manager)|
+
+Domain tools (file operations, search, etc.) are provided by MCP clients shared across all agents in the phase, filtered by Waterfell's tool policies.
 
 **`ask` tool semantics:**
 
 When an agent calls `ask(to="AgentName", question="...")`:
 
-1. Orchestrator creates a message record in `state.toml` with:
-   * `type="ask"`
-   * `status="pending"`
-   * `message_path` pointing to message markdown file
-2. Orchestrator sets calling agent's `waiting_for_message_id` to the new message ID
-3. Agent session **ends** - agent is blocked until answer arrives
-4. While waiting, any incoming asks/tells to the waiting agent accumulate but are not delivered
-5. When target agent (or Big Boss) sends a `tell` with `in_reply_to=<message_id>`, the ask status changes to `"answered"`
-6. Orchestrator clears `waiting_for_message_id` on the calling agent
-7. Next time calling agent runs, their context includes:
-   * Original conversation history
-   * Their ask and the answer
-   * Any other messages that arrived while waiting (in order)
-8. Agent continues working and can respond to any asks they received
+1. agentic-team creates a message record with `type="ask"`, `status="pending"`
+2. The agent's session **suspends** via agentic-loop's suspension mechanism
+3. Waterfell persists the message to `state.toml` and writes message content to markdown via callbacks
+4. If the target is another team member: agentic-team delivers the message when that agent runs, and the reply unblocks the asking agent automatically
+5. If the target is "BigBoss": `team.run()` returns with `blockedAgents` — execution pauses until BigBoss replies via the UI/CLI
+6. When a reply arrives, the asking agent's session resumes with the answer in their conversation history
 
 **`tell` tool semantics:**
 
-When an agent calls `tell(to="AgentName", message="...", in_reply_to="M-0001")`:
+When an agent calls `tell(to="AgentName", message="...", inReplyTo="M-0001")`:
 
-1. Orchestrator creates a message record with:
-   * `type="tell"`
-   * `status="delivered"`
-   * `in_reply_to` field set if this is replying to an ask
-   * `message_path` pointing to message markdown file
-2. If `in_reply_to` references an ask, that ask's status changes to `"answered"`
-3. If target agent is waiting for this message, their `waiting_for_message_id` is cleared
-4. If target agent has an active session, message is injected as next user message
-5. If target agent has no active session, message queues for their next session start
+1. agentic-team creates a message record with `type="tell"`, `status="delivered"`
+2. If `inReplyTo` references an ask, that ask's status changes to `"delivered"` and the blocked agent is unblocked
+3. Waterfell persists the message via callbacks
 
 **Big Boss interaction:**
 
-When an agent asks Big Boss:
-* Ask appears in Big Boss web UI
-* Big Boss reviews and types response in UI
-* Big Boss response is sent via `tell` back to the asking agent
-* Agent's session resumes with the answer
-
-When Big Boss asks an agent:
-* Works identically to agent-to-agent asks
-* Agent receives message in their context and uses `tell` to respond
+When an agent asks BigBoss:
+* `team.run()` returns with the blocked agent info
+* The question appears in Big Boss web UI (or CLI inbox)
+* Big Boss replies via UI or `waterfell reply <project-id> <message-id> "answer"`
+* Waterfell calls `team.deliverMessageReply()` then `team.run()` to resume
 
 **Message state structure:**
 
@@ -674,48 +703,29 @@ waiting_for_message_id = ""  # set to message ID when blocked on ask
 # ... other fields
 ```
 
-**`assign_task` tool semantics:**
+**`assign_task` tool semantics (Manager only, during team execution):**
 
-When Manager calls `assign_task(title, brief, assignee, phase, scopeRepos, dependsOn)`:
+When Manager calls `assign_task(assignee, title, brief)`:
 
-1. Orchestrator creates task record with `status="queued"`
-2. Orchestrator writes brief to task brief file
-3. Brief is also included in agent's initial message when they start
-4. If assignee has no `current_task_id`:
-   * Task immediately transitions to `active`
-   * Agent's `current_task_id` is set to this task
-   * Agent is auto-started with brief in initial message
-5. If assignee already has a `current_task_id`:
-   * Task stays in `queued` status
-   * When agent completes current task, queued task automatically activates
+1. agentic-team creates task with `status="queued"` (or `"active"` if assignee is idle)
+2. Waterfell persists the task to `state.toml` and writes the brief to markdown via callbacks
+3. If assignee is idle, agentic-team activates the task and runs the agent automatically
+4. If assignee is busy, the task queues and activates when the current task completes
 
-**`mark_task_complete` tool semantics:**
+**`task_complete` tool semantics:**
 
-When an agent calls `mark_task_complete(taskId, completionSummary)`:
+When a team member calls `task_complete(summary)`:
 
-1. Orchestrator marks task as `done`
-2. Orchestrator saves completion summary to task notes file
-3. Orchestrator clears agent's `current_task_id`
-4. Orchestrator sends automatic `tell` to task creator (Manager) with completion notification
-5. Orchestrator checks for queued tasks assigned to this agent
-6. If queued task found, it becomes the agent's new `current_task_id` and agent is auto-started
+1. agentic-team marks the task as `completed`
+2. agentic-team sends a notification to the task creator (Manager)
+3. If the agent has queued tasks, the next one activates automatically
+4. Waterfell persists the completion to `state.toml` via callbacks
 
-**`complete_phase` tool semantics:**
+When the Manager calls `task_complete(summary)`:
 
-When Manager calls `complete_phase(phase, summary)`:
-
-1. Orchestrator marks phase as `complete` in state
-2. Orchestrator transitions project to next phase
-3. Summary is logged for phase completion record
-
-**Usage guidance:**
-
-* Use `ask` when you need information to proceed with your work
-* Use `tell` to reply to asks or share important updates
-* Avoid excessive unsolicited tells - respect others' focus
-* Use `assign_task` with detailed briefs - include Objective, Required Actions, Deliverables, Definition of Done
-* Call `complete_phase` when all phase objectives are met
-* Role charters provide specific guidance on communication patterns
+1. agentic-team marks the overall goal as complete
+2. `team.run()` returns with `complete: true`
+3. Waterfell's phase-executor transitions to the next phase automatically
 
 ---
 
@@ -723,29 +733,28 @@ When Manager calls `complete_phase(phase, summary)`:
 
 ### A.3.1 Phase State Machine
 
-Phases have exactly four orchestrator-visible states:
+Phases have exactly three orchestrator-visible states:
 
 ```text
 not_started → active → complete
-                     → skipped
 ```
 
 Rules:
 
-* Only **Manager** can initiate transitions
-* Orchestrator does not evaluate completion
-* `skipped` must be explicitly declared
+* Phase transitions happen automatically: the hiring session marks a phase `active`, and the phase-executor marks it `complete` when the team goal is met.
+* Orchestrator does not evaluate completion — this is determined by the Manager calling `task_complete` during team execution.
+* If a phase does not apply to a project, the Manager should note this in the phase contract and immediately complete the phase goal. The Manager's role charter should guide this judgment.
 
 ---
 
 ### A.3.2 Transition API (conceptual)
 
-| Action                   | Actor   | Effect           |
-| ------------------------ | ------- | ---------------- |
-| `complete_phase`         | Manager | phase → complete, advance to next |
-| `skip_phase`             | Manager | phase → skipped, advance to next  |
+| Action                   | Actor            | Effect                            |
+| ------------------------ | ---------------- | --------------------------------- |
+| Phase contract declared  | Phase Executor   | phase → active (during hiring)    |
+| Manager calls task_complete | Phase Executor | phase → complete, advance to next |
 
-Note: Phases are automatically active when entered. Phase contracts are planning documents but do not require formal declaration.
+Note: Phases are automatically made active when the hiring session completes. Phase contracts are planning documents written by the Manager during the hiring session.
 
 ---
 
@@ -755,33 +764,26 @@ Tasks are **canonical structured objects** in `state.toml`.
 
 ### A.4.1 Task states
 
+agentic-team manages three task states internally:
+
 ```text
-queued → active → done → accepted
-              → blocked
-              → rejected
+queued → active → completed
 ```
 
-**Allowed transitions**
+These are mapped to Waterfell's `state.toml` representation via the state-bridge:
 
-* `queued → active` (Orchestrator - automatic when agent becomes available, or Manager explicitly)
-* `active → blocked` (Agent or Manager)
-* `active → done` (Agent)
-* `done → accepted` (Manager)
-* `done → rejected` (Manager)
-* `blocked → active` (Manager)
+| agentic-team | state.toml |
+|-------------|------------|
+| `queued`    | `queued`   |
+| `active`    | `active`   |
+| `completed` | `done`     |
 
-**Automatic task queuing:**
+**Automatic task queuing (handled by agentic-team):**
 
 When a task is assigned to an agent:
-- If the agent has no `current_task_id`, the task immediately transitions to `active` and the agent is auto-started
-- If the agent already has a `current_task_id`, the new task remains `queued`
-- When an agent completes their current task (marks it `done`), the orchestrator automatically:
-  1. Clears the agent's `current_task_id`
-  2. Finds the oldest `queued` task assigned to that agent
-  3. Sets it as the agent's `current_task_id` and transitions it to `active`
-  4. Auto-starts the agent with the new task
-
-This ensures agents work through their task queue sequentially without transcript overwrites.
+- If the agent is idle (no current task), the task immediately transitions to `active`
+- If the agent is busy, the task remains `queued`
+- When an agent completes their current task, agentic-team automatically activates the next queued task for that agent
 
 ---
 
@@ -789,26 +791,21 @@ This ensures agents work through their task queue sequentially without transcrip
 
 * Task belongs to exactly one phase
 * Task assignee is exactly one agent
-* An agent can have at most one `current_task_id` (active task) at a time
+* An agent can have at most one active task at a time
 * An agent can have multiple tasks in `queued` status
-* Orchestrator enforces transition legality and automatic queue processing
+* agentic-team enforces transition legality and automatic queue processing
 
 **Task dependencies:**
 
-Task briefs may reference other tasks as dependencies (documented in markdown), but the orchestrator does not enforce dependency tracking. The Manager is responsible for not starting dependent tasks until prerequisite tasks are completed.
+Task briefs may reference other tasks as dependencies (documented in markdown), but neither agentic-team nor the orchestrator enforces dependency tracking. The Manager is responsible for not assigning dependent tasks until prerequisites are completed.
 
 **Task assignment workflow:**
 
-When Manager calls `assign_task(title, brief, assignee, ...)`:
-1. Orchestrator creates task record with `status="queued"`
-2. Orchestrator writes task brief to file
-3. If assignee has no current task:
-   - Task transitions to `active`
-   - Agent's `current_task_id` is set
-   - Agent is auto-started with brief in initial message
-4. If assignee already has a current task:
-   - Task stays `queued`
-   - Agent will automatically start it when current task completes
+When Manager calls `assign_task(assignee, title, brief)` during team execution:
+1. agentic-team creates task record
+2. Waterfell persists the task to `state.toml` and writes the brief to markdown (via callbacks)
+3. If assignee is idle: task activates immediately, agent runs automatically
+4. If assignee is busy: task queues, activates when current task completes
 
 ---
 
@@ -1040,15 +1037,17 @@ The orchestrator appends to this file; no other component writes to it.
 
 * **Language:** TypeScript
 * **Reason:** async-heavy, MCP-native, strong ecosystem
-* **Responsibilities:** state, prompting, gating, logging
+* **Responsibilities:** state, prompting, gating, logging, phase coordination
 
 ---
 
 ### A.8.2 Agent Execution
 
-* **LLM interface:** internal (no Claude Code, no tmux)
-* **Protocol:** MCP
-* **Context model:** resumable, day-based
+* **Coordination:** `@waterfell/agentic-team` — manages team of agents working toward a phase goal
+* **Agent loop:** `@waterfell/agentic-loop` — single-agent multi-turn LLM conversations with tool calling
+* **LLM providers:** OpenAI, Anthropic, Ollama (via Vercel AI SDK)
+* **Domain tools:** MCP (agent-mcp for file ops, Tavily for web search)
+* **Context model:** system prompts assembled by orchestrator with memories, charters, contracts
 
 ---
 
@@ -1094,13 +1093,13 @@ The orchestrator appends to this file; no other component writes to it.
 
 
 
-# A.11 Manager Bootstrap Sequence
+# A.11 Project Bootstrap and Phase Execution
 
 ## Preconditions (Workspace is installed)
 
 Before any project exists:
 
-1. **Workspace registry exists** (`config/workspace.toml`, `config/roles.toml`, `config/phases.toml`, and optional tool policy definition in code or TOML).
+1. **Workspace registry exists** (`config/workspace.toml`, `config/roles.toml`, `config/phases.toml`, `config/tool_policies.toml`).
 2. Orchestrator has cloned all repos locally under `repos/`.
 3. Orchestrator can write to the Waterfell repo and the repos in the workspace.
 
@@ -1110,14 +1109,14 @@ No agents exist yet.
 
 ## Step 0 — Big Boss creates a project
 
-**Trigger:** Big Boss action in UI: “Create Project”
+**Trigger:** Big Boss action in UI or CLI: `create-project "Project Name"`
 
 **Big Boss provides (minimum):**
 
 * `project_name`
 * Optional seed description (free text)
 * Optional repo subset (defaults to all workspace repos)
-* Optional initial constraints or priorities (these may just be written into `project.md` seed)
+* Optional initial constraints or priorities
 
 ---
 
@@ -1128,17 +1127,11 @@ No agents exist yet.
 * `projects/<project_id>/state.toml` with:
 
   * `project_id`, `project_name`, `created_at`
-  * `active = true` (and deactivates any currently active project)
+  * `active = true`
   * `current_phase = "requirements"`
   * `phase_entered_at = now`
   * `repo_ids = [...]`
-  * artifact path pointers:
-
-    * `big_boss_imperatives_path`
-    * `project_charter_path`
-    * `glossary_path`
-    * `risk_register_path`
-  * `events_path` + `next_event_id`
+  * artifact path pointers
 
 **Orchestrator logs event:**
 
@@ -1151,37 +1144,23 @@ No agents exist yet.
 For each repo in `repo_ids`:
 
 1. Ensure repo exists at `repos/<repo_id>` and is a valid git repo.
-2. Determine base branch:
-
-   * `default_branch` from workspace config
-3. Record `base_sha` = HEAD of base branch at time of branching.
-4. Create local branch named `project_branch` (typically `P-<project_id>` or exactly `<project_id>` per config).
-5. Checkout the project branch locally.
-
-**Orchestrator updates `state.toml`:**
-
-* `project_branch`
-* `[[repo_state]]` entries (repo_id, base_branch, base_sha, checked_out_branch, last_sync_at)
+2. Record `base_sha` = HEAD of base branch at time of branching.
+3. Create and checkout local project branch.
 
 **Orchestrator logs event:**
 
 * `workspace_prepared`
 
-> Note: You’ve chosen to create project branches in *all* repos even if no code is changed, to support `.waterfell/` memory writes during planning. This step makes that possible.
-
 ---
 
-## Step 3 — Orchestrator materializes the initial narrative placeholders (optional but helpful)
-
-Even though orchestrator doesn’t parse markdown, it’s useful to create the file scaffolding so the Manager has stable paths to write into.
+## Step 3 — Orchestrator materializes the initial narrative placeholders
 
 Orchestrator creates empty markdown files if missing:
 
 * `projects/<project_id>/project.md`
 * `projects/<project_id>/glossary.md`
 * `projects/<project_id>/risk_register.md`
-* `projects/<project_id>/phase/01-requirements/contract.md`
-* `projects/<project_id>/phase/01-requirements/summary.md` (may remain empty until completion)
+* Phase contract and summary placeholders for all phases
 
 **Orchestrator logs event:**
 
@@ -1191,159 +1170,81 @@ Orchestrator creates empty markdown files if missing:
 
 ## Step 4 — Orchestrator instantiates the Manager agent
 
-**Allocation:**
-
 * Allocate name from Manager name pool: e.g. `Morgan#1`
-* Create agent record with:
-
-  * `role="manager"`
-  * `status="active"`
-  * `day=1`, `day_status="ok"`
-  * `scope_repos=[]` (project-wide)
-  * `current_task_id=""`
-  * log paths
-
-**Orchestrator updates `state.toml`:**
-
-* adds `[[agent]]` record for Manager
+* Create agent record in `state.toml`
+* Create log directories
 
 **Orchestrator logs event:**
 
 * `agent_instantiated` (role=manager)
 
----
-
-## Step 5 — Orchestrator creates Manager's bootstrap task(s)
-
-To avoid circularity ("who writes the first contract?"), orchestrator creates an explicit initial task assigned to Manager.
-
-Create task in `state.toml`:
-
-* `T-0000` (or deterministic id)
-* title: "Bootstrap: draft charter, requirements contract, and hire team"
-* phase: `requirements`
-* status: `active`
-* assignee: `Morgan#1`
-* scope_repos: `[]`
-* depends_on: `[]`
-* `brief_path = projects/<project_id>/tasks/T-0000/brief.md` (created as placeholder)
-* notes path placeholder as well
-
-Orchestrator creates placeholder markdown:
-
-* `projects/<project_id>/tasks/T-0000/brief.md`
-
-The brief includes instructions to:
-* Draft the project charter
-* Draft the requirements phase contract
-* Hire team members with appropriate roles using `hire_team_member` tool
-
-**Orchestrator logs event:**
-
-* `task_created`
-* `task_assigned`
+No bootstrap task is created. Phase execution is triggered separately.
 
 ---
 
-## Step 6 — Orchestrator builds Manager's agent context and starts the Manager session
+## Step 5 — Phase execution begins
 
-Orchestrator generates the agent context for `Morgan#1`:
+**Trigger:** Big Boss runs `run-phase <project-id>` or `run-project <project-id>` (or via HTTP API).
 
-Includes:
+Each phase executes in two stages:
 
-* Header: project, phase=requirements, agent=Manager, day=1, task=T-0000
-* Big Boss imperatives (from `imperatives/big_boss.md`)
-* Manager role charter + tool discipline
-* Phase contract snapshot: “not yet declared”
-* Global manager memories (from `roles/manager/...`)
-* Task brief pointer (and/or contents, but per your spec, agent context can include content of markdown artifacts for LLM context)
-* Workspace context (branches exist locally, no pushing)
-* How to proceed
+### Stage 1: Hiring Session (single agentic-loop call)
 
-Then the orchestrator begins the Manager’s “Day 1” context.
+The Manager runs alone with file tools and the `hire_team_member` tool.
 
----
+**Manager responsibilities:**
 
-## Step 7 — Manager produces the Requirements artifacts
+1. **Write phase artifacts** using file tools:
+   * For the first phase: write Project Charter (`project.md`) and phase contract
+   * For subsequent phases: write the phase contract, informed by previous phase output
+2. **Hire team members** using `hire_team_member(role, scopeRepos)`:
+   * Orchestrator allocates unique names from the role name pool
+   * Agent records are created in `state.toml`
+3. **Call `task_complete`** to end the hiring session
 
-Now we are in agent land.
+**Orchestrator actions after hiring session:**
 
-**Manager responsibilities in Requirements bootstrap:**
+* Marks the phase contract as `active`
+* Increments Manager's day counter
 
-1. Draft/seed the Project Charter:
+### Stage 2: Team Execution (agentic-team run)
 
-   * writes to `projects/<project_id>/project.md`
-2. Draft Requirements phase contract:
+An `AgentTeam` is created with the Manager + all hired team members:
 
-   * writes to `projects/<project_id>/phase/01-requirements/contract.md`
-   * This is a planning document outlining phase objectives and approach
-3. Optionally seed:
+* Each agent receives a system prompt assembled by the orchestrator (with memories, charter, phase contract, workspace context)
+* Domain tools (MCP file ops, search) are shared across all agents via a single set of MCP clients
+* Tools are filtered per agent by role/phase policy
+* Task and message IDs continue from Waterfell's counters for auditability
 
-   * glossary
-   * risk register
+**Autonomous execution loop (`team.run()`):**
 
-Note: The phase is already active when entered. No formal declaration is needed. The Manager will call `complete_phase` when requirements work is finished and it's time to move to design.
+1. Manager assigns tasks to team members via `assign_task`
+2. Manager calls `wait_for_task_completions` to suspend while team works
+3. Team members work on tasks, using file tools and ask/tell for communication
+4. When tasks complete, Manager is notified and resumes
+5. Manager reviews, assigns more work, or calls `task_complete` to complete the phase goal
 
----
+**If agents ask BigBoss:**
 
-## Step 8 — Manager asks Big Boss any open questions
+* `team.run()` returns with blocked agent info
+* Execution pauses until BigBoss replies
+* After reply, `team.run()` resumes
 
-If the contract or charter contains open questions, Manager uses:
+**State persistence:**
 
-* `ask(to="BigBoss", question_path=...)`
+All state changes are persisted via agentic-team callbacks:
+* Tasks → `state.toml` + brief/notes markdown files
+* Messages → `state.toml` + message markdown files
+* Conversation histories → JSON files for resumption
+* The state-bridge module provides bidirectional conversion with full round-trip fidelity
 
-Orchestrator:
+### Stage 3: Phase transition
 
-* creates message record in TOML (canonical)
-* routes UI notification
-* does not block automatically (blocking is a Manager decision)
+When `team.run()` returns with `complete: true`:
 
----
-
-## Step 9 — Manager hires team members for Requirements work
-
-Now that the contract exists and the initial project framing is present, Manager begins building the team and assigning work.
-
-Manager repeats:
-
-1. `hire_team_member(role=..., scope_repos=...)` to bring on a new team member
-2. `assign_task(...)` to that team member
-
-**Critical:** Manager hires team members; orchestrator only prepares them.
-
-### Team member hiring sequence
-
-When Manager hires a team member:
-
-**Orchestrator:**
-
-* allocates unique name from pool, e.g. `Alice#1` (Architect), `Oscar#1` (DevOps)
-* creates agent record in `state.toml`
-* generates that agent's agent context (role+phase appropriate)
-* starts agent session
-
-**Orchestrator logs event:**
-
-* `agent_instantiated`
-
----
-
-## Step 10 — Manager completes bootstrap task
-
-When charter + requirements contract exist and initial dispatch is underway:
-
-Manager:
-
-* updates `T-0000` notes/evidence markdown (optional)
-* calls `mark_task_complete(T-0000)`
-
-Orchestrator:
-
-* sets task state `active → done`
-
-Manager then reviews their own task (or Big Boss does) and:
-
-* marks `done → accepted`
+* Phase is marked complete in `state.toml`
+* Project transitions to the next phase
+* The cycle repeats from Stage 1 for the new phase
 
 ---
 
@@ -1353,21 +1254,30 @@ Manager then reviews their own task (or Big Boss does) and:
 
 * project state creation and persistence
 * repo cloning + project branch creation
-* manager instantiation
-* agent context assembly
-* tool gating
+* Manager instantiation
+* agent context assembly (system prompts with memories, charters, contracts)
+* tool policy enforcement (filtering per role/phase)
+* MCP client lifecycle (shared per phase)
+* state-bridge: bidirectional conversion between agentic-team state and Waterfell TOML/Markdown
 * logging + events
-* message routing / inboxing
+* phase transition
+
+### Phase Executor does (coordination logic)
+
+* runs hiring sessions (agentic-loop)
+* creates and runs agent teams (agentic-team)
+* persists team state changes via callbacks
+* extracts BigBoss questions from blocked agents
+* triggers phase transitions on goal completion
 
 ### Manager does (agent judgment)
 
-* writes initial narrative artifacts
-* writes phase contract document (planning artifact)
-* asks Big Boss questions
-* completes phase when objectives are met
+* writes phase artifacts (charter, contracts)
 * hires team members
-* assigns tasks
-* decides phase completion
+* assigns tasks with detailed briefs
+* coordinates team via ask/tell
+* decides when phase goal is met
+* asks Big Boss questions when judgment is required
 
 
 ## A.12 Examples 

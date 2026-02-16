@@ -43,13 +43,37 @@ Edit `config/workspace.toml` to add your repositories, then clone them into `rep
 node dist/index.js create-project "My Project Name"
 ```
 
-This runs the bootstrap sequence from the spec:
-- Creates project state and directory structure
-- Creates project branches in all repos
-- Hires the Manager agent
-- Creates the bootstrap task T-0000 (includes charter, contract, and hiring team)
+This creates:
+- Project state and directory structure
+- Project branches in all repos
+- The Manager agent
 
-### 6. Build and start the UI (optional but recommended)
+### 6. Run a phase (or the whole project)
+
+```bash
+# Execute the current phase (hiring session + team execution)
+node dist/index.js run-phase <project-id>
+
+# Or run all phases to completion
+node dist/index.js run-project <project-id>
+```
+
+Each phase runs in two stages:
+1. **Hiring session** — The Manager writes phase artifacts (charter, contract) and hires team members via a single agentic-loop call.
+2. **Team execution** — The Manager assigns tasks and the team works autonomously via agentic-team, until the phase goal is complete or agents are blocked waiting for Big Boss input.
+
+### 7. Answer agent questions
+
+If agents ask Big Boss questions, execution pauses. Check your inbox and reply:
+
+```bash
+node dist/index.js inbox <project-id>
+node dist/index.js reply <project-id> <message-id> "Your answer"
+```
+
+Replying automatically resumes team execution.
+
+### 8. Build and start the UI (optional but recommended)
 
 ```bash
 cd ui
@@ -58,18 +82,18 @@ npm run build
 cd ..
 ```
 
-### 7. Start the server
+### 9. Start the server
 
 ```bash
 node dist/index.js start-server [port]
 ```
 
 The server provides:
-- HTTP API for running agents
+- HTTP API for phase execution and replies
 - WebSocket API for Big Boss UI (capnweb)
 - Static file serving for the UI at `http://localhost:3001`
 
-### 8. Check project status
+### 10. Check project status
 
 ```bash
 node dist/index.js status <project-id>
@@ -77,26 +101,80 @@ node dist/index.js status <project-id>
 
 ## Architecture
 
-For detailed information on the agentic loop integration, see [docs/agentic-loop-integration.md](docs/agentic-loop-integration.md).
-
-- **Orchestrator** (TypeScript) - Deterministic state machine that maintains canonical state
-- **HTTP Server** (Express) - Provides API for running agents and UI integration
-- **Agent Session Wrapper** - Integrates @waterfell/agentic-loop library with Waterfell tools and persistence
-- **@waterfell/agentic-loop** - Reusable agentic loop library (multi-turn conversations with tool calling)
-- **State Manager** - Reads/writes `state.toml` and `events.jsonl`
-- **Agent Context Assembler** - Builds system prompts for agent sessions
-- **Project Creator** - Implements bootstrap sequence
-- **Tool Filter** - Enforces role/phase-based tool policies
+- **Orchestrator** (`orchestrator.ts`) — Deterministic state machine. Manages project state, configuration, and delegates phase execution.
+- **Phase Executor** (`phase-executor.ts`) — Runs hiring sessions (agentic-loop) and team execution (agentic-team) for each phase. Handles phase transitions automatically.
+- **State Bridge** (`state-bridge.ts`) — Bidirectional conversion between agentic-team's `AgentTeamState` and Waterfell's TOML/Markdown state format, with perfect round-trip fidelity.
+- **MCP Tools Factory** (`mcp-tools.ts`) — Creates shared MCP clients (file ops via agent-mcp, web search via Tavily) once per phase, shared across all agents.
+- **@waterfell/agentic-team** — Reusable library for coordinating agent teams. Manager assigns tasks, team members execute, with built-in ask/tell messaging and suspension/resumption.
+- **@waterfell/agentic-loop** — Reusable library for single-agent multi-turn LLM conversations with tool calling.
+- **State Manager** (`state-manager.ts`) — Reads/writes `state.toml` and `events.jsonl`.
+- **Agent Context Assembler** (`agent-context.ts`) — Builds system prompts for agent sessions, including role charters, memories, phase contracts, and workspace context.
+- **Project Creator** (`project-creator.ts`) — Implements the bootstrap sequence (project state, repo branches, Manager agent).
+- **Tool Filter** (`tool-filter.ts`) — Enforces role/phase-based tool policies.
+- **HTTP Server** (`server.ts`) — Express server with phase execution and reply endpoints.
 
 ## Key Concepts
 
 - **Phases**: requirements → design → architecture → execution_planning → implementation → test_fix → acceptance
-- **Agents**: LLM contexts with roles (Manager, Architect, UI Engineer, etc.)
-- **Tasks**: Work units assigned to agents
-- **Agent Context**: The system prompt given to an agent session, containing all context
-- **State**: All canonical state lives in `state.toml` (TOML for structure, Markdown for narrative)
-- **Messages**: Ask/tell communication between agents and Big Boss, tracked in state with blocking
-- **Day Logs**: Full conversation logs for each agent's work day
+- **Hiring Session**: A single agentic-loop call where the Manager writes phase artifacts and hires team members before team execution begins.
+- **Team Execution**: An agentic-team run where the Manager assigns tasks and team members work autonomously until the phase goal is complete.
+- **Agents**: LLM contexts with roles (Manager, Architect, Engineer, etc.). System prompts are assembled by Waterfell with memories and context; agentic-team stays generic.
+- **Tasks**: Work units assigned by the Manager to team members. Task IDs are continuous across phases (`T-0001`, `T-0002`, ...).
+- **State**: All canonical state lives in `state.toml` (TOML for structure, Markdown for narrative). Agentic-team state is persisted to this format via callbacks and can be reconstructed for resumption.
+- **Messages**: Ask/tell communication between agents and Big Boss. Agents suspend when waiting for replies and resume when answered.
+
+## Phase Execution Flow
+
+```
+Project Created (Manager exists)
+       │
+       ▼
+┌─────────────────────────────────────┐
+│  For each phase:                    │
+│                                     │
+│  1. Hiring Session (agentic-loop)   │
+│     • Manager writes charter/contract│
+│     • Manager hires team members    │
+│     • Manager calls task_complete   │
+│                                     │
+│  2. Team Execution (agentic-team)   │
+│     • Manager assigns tasks         │
+│     • Team members work             │
+│     • Ask/tell messaging            │
+│     • BigBoss questions → pause     │
+│     • Manager calls task_complete   │
+│       when phase goal is met        │
+│                                     │
+│  3. Auto-transition to next phase   │
+└─────────────────────────────────────┘
+```
+
+## CLI Commands
+
+```
+start-server [port]                     Start HTTP server (default port: 3000)
+init                                    Initialize workspace structure
+create-project <name> [desc]            Create a new project
+run-phase <project>                     Execute the current phase (hiring + team)
+run-project <project>                   Run all phases to completion
+generate-context <project> <agent>      Show agent context (system prompt)
+status <project>                        Show project status
+inbox <project>                         Show pending asks for Big Boss
+reply <project> <message-id> <message>  Reply to an ask and resume execution
+help                                    Show help
+```
+
+## HTTP API
+
+```
+POST /api/projects/:projectId/run-phase     Execute the current phase
+POST /api/projects/:projectId/run-project   Run all phases to completion
+POST /api/projects/:projectId/reply         Deliver BigBoss reply and resume
+     Body: { "messageId": "M-0001", "reply": "Your answer" }
+GET  /health                                Health check
+```
+
+The capnweb WebSocket API at `/api/ws` provides the full Big Boss UI interface (project listing, state queries, message handling, transcript streaming).
 
 ## Development
 
@@ -111,76 +189,31 @@ In dev mode:
 - Access the UI at `http://localhost:3002`
 - UI automatically connects to API server at port 3001
 
-## Status
+## Testing
 
-✅ **Full multi-agent system working end-to-end!**
-
-Implemented:
-- ✅ Project creation and bootstrap sequence (A.11)
-- ✅ State management (state.toml + events.jsonl)
-- ✅ Agent context assembly with full history
-- ✅ Phase and task state machines
-- ✅ Agent lifecycle (hiring, day tracking, retirement)
-- ✅ Config system (workspace, roles, phases, tool policies)
-- ✅ HTTP server for agent execution
-- ✅ LLM integration (OpenAI, Anthropic, Ollama via @waterfell/agentic-loop)
-- ✅ **Multi-turn agent conversations** with tool calling
-- ✅ **Agentic loop library** - Extracted to reusable @waterfell/agentic-loop package
-- ✅ **Tool policy enforcement** (role/phase-based filtering)
-- ✅ **Coordination tools**: ask, tell, teammates, hire_team_member, assign_task, mark_task_complete, end_the_day, complete_phase
-- ✅ **File operation tools** via agent-mcp (list_dir, read_file, create_file, apply_patch, etc.)
-- ✅ **Structured transcript logging** - TOML metadata with separate content files for streamability and resume support
-- ✅ **Real-time transcript streaming** - WebSocket push notifications to UI via capnweb
-- ✅ **Message system** - ask/tell with agent blocking on pending asks
-- ✅ **Big Boss UI** - React app with capnweb WebSocket communication
-
-Working example:
 ```bash
-# Initialize workspace
-node dist/index.js init
+# State bridge tests (bidirectional conversion fidelity)
+node --import tsx --test test/state-bridge.test.ts
 
-# Create a project
-node dist/index.js create-project "My Project"
+# Agentic-team tests
+cd packages/agentic-team && npm test
 
-# Start the server
-node dist/index.js start-server 3001
-
-# Run the Manager agent (in another terminal or via curl)
-curl -X POST 'http://localhost:3001/api/projects/<project-id>/agents/Morgan%231/run' \
-  -H "Content-Type: application/json" \
-  -d '{"message": "Please complete your bootstrap task."}'
-
-# Check status
-node dist/index.js status <project-id>
+# Agentic-loop tests
+cd packages/agentic-loop && npm test
 ```
 
-Configuration (environment variables):
-- `AI_PROVIDER` - LLM provider: "ollama", "openai", or "anthropic" (default: "ollama")
-- `AI_MODEL` - Model name (default varies by provider)
-- `AI_API_KEY` - API key for OpenAI/Anthropic (not needed for Ollama)
-- `OLLAMA_BASE_URL` - Ollama server URL (default: "http://127.0.0.1:11434")
-- `AGENT_MCP_DOCKER_IMAGE` - Docker image for agent-mcp (default: "node:24")
-- `TAVILY_API_KEY` - API key for Tavily web search (optional)
+## Configuration
 
-What works now:
-- Manager agent completes bootstrap (creates charter, contract, hires team)
-- Manager hires other agents (UI Engineer, Backend Engineer, etc.)
-- Manager assigns tasks to team members
-- Agents ask Big Boss questions (blocking until answered)
-- Full multi-turn conversations with tool calls
-- Day logs capture all agent activity
-- **Big Boss UI** - web interface for managing projects and answering agent questions
-
-Next steps:
-- Multi-project support (UI already supports it)
-- Agent-to-agent communication (delivering tells to active sessions)
-- Summary generation on end_the_day (agentic-loop supports this via callbacks)
-- Phase contract declaration and transitions
-- UI components for viewing structured transcripts
-- Session resumption (agentic-loop supports this - needs integration)
+Environment variables:
+- `AI_PROVIDER` — LLM provider: `ollama`, `openai`, or `anthropic` (default: `ollama`)
+- `AI_MODEL` — Model name (default varies by provider)
+- `AI_API_KEY` — API key for OpenAI/Anthropic (not needed for Ollama)
+- `OLLAMA_BASE_URL` — Ollama server URL (default: `http://127.0.0.1:11434`)
+- `AGENT_MCP_DOCKER_IMAGE` — Docker image for agent-mcp (default: `node:24`)
+- `TAVILY_API_KEY` — API key for Tavily web search (optional)
 
 ## Documentation
 
-- [Agentic Loop Integration Guide](docs/agentic-loop-integration.md) - Advanced features and configuration
-- [Migration Complete](MIGRATION_COMPLETE.md) - Details of the agentic-loop migration
-- [Waterfell Specification](waterfell-spec.md) - Complete architecture specification
+- [Waterfell Specification](waterfell-spec.md) — Complete architecture specification
+- [Agentic Team README](packages/agentic-team/README.md) — Team coordination library
+- [Agentic Loop README](packages/agentic-loop/README.md) — Single-agent loop library

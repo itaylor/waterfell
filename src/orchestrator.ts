@@ -1,4 +1,9 @@
 // Core orchestrator - the deterministic state machine at the heart of Waterfell
+//
+// Refactored to delegate phase execution to phase-executor.
+// The orchestrator manages project state, configuration, and coordinates
+// the overall project lifecycle. Phase execution (hiring + team work) is
+// handled by the phase-executor module.
 
 import * as path from "path";
 import * as fs from "fs/promises";
@@ -6,9 +11,17 @@ import { ConfigLoader } from "./config-loader.js";
 import { StateManager } from "./state-manager.js";
 import { ProjectCreator } from "./project-creator.js";
 import { AgentContextAssembler } from "./agent-context.js";
-import { runWaterfellAgentSession } from "./agent-session-wrapper.js";
-import { createCoordinationTools } from "./coordination-tools.js";
-import { filterToolsByPolicy } from "./tool-filter.js";
+import { createMCPTools, type MCPToolSet } from "./mcp-tools.js";
+import { getModelConfig } from "./model-config.js";
+import {
+  executePhase,
+  resumePhaseExecution,
+  runProject,
+  type PhaseExecutorConfig,
+  type PhaseResult,
+  type BigBossQuestion,
+} from "./phase-executor.js";
+import type { AgentTeam } from "@waterfell/agentic-team";
 import {
   CreateProjectRequest,
   ProjectState,
@@ -36,6 +49,16 @@ export class Orchestrator {
   // Current project state
   private stateManager: StateManager | null = null;
 
+  // Active MCP tools (shared across agents in a phase)
+  private mcpTools: MCPToolSet | null = null;
+
+  // Active team instance (for delivering replies)
+  private activeTeam: AgentTeam | null = null;
+
+  // Callbacks for UI notifications
+  private onBigBossQuestion?: (info: BigBossQuestion) => void;
+  private onTranscriptUpdate?: (metadata: any) => void;
+
   constructor(waterfellRoot: string) {
     this.waterfellRoot = waterfellRoot;
     this.configLoader = new ConfigLoader(waterfellRoot);
@@ -43,7 +66,8 @@ export class Orchestrator {
     this.agentContextAssembler = new AgentContextAssembler(waterfellRoot);
   }
 
-  // Initialize orchestrator by loading configs
+  // ─── Initialization ──────────────────────────────────────────────────
+
   async initialize(): Promise<void> {
     console.log("Initializing orchestrator...");
     const configs = await this.configLoader.loadAllConfigs();
@@ -56,7 +80,23 @@ export class Orchestrator {
     console.log("Orchestrator initialized");
   }
 
-  // Create a new project (implements bootstrap sequence)
+  /**
+   * Set UI notification callbacks
+   */
+  setCallbacks(callbacks: {
+    onBigBossQuestion?: (info: BigBossQuestion) => void;
+    onTranscriptUpdate?: (metadata: any) => void;
+  }): void {
+    this.onBigBossQuestion = callbacks.onBigBossQuestion;
+    this.onTranscriptUpdate = callbacks.onTranscriptUpdate;
+  }
+
+  // ─── Project lifecycle ───────────────────────────────────────────────
+
+  /**
+   * Create a new project (implements bootstrap sequence from spec A.11).
+   * Creates project state, repo branches, manager agent.
+   */
   async createProject(request: CreateProjectRequest): Promise<string> {
     if (!this.workspace || !this.roles || !this.phases) {
       throw new Error("Orchestrator not initialized");
@@ -68,7 +108,9 @@ export class Orchestrator {
     return result.projectId;
   }
 
-  // Load an existing project
+  /**
+   * Load an existing project by ID.
+   */
   async loadProject(projectId: string): Promise<void> {
     const projectRoot = path.join(this.waterfellRoot, "projects", projectId);
     this.stateManager = new StateManager(projectRoot);
@@ -76,7 +118,9 @@ export class Orchestrator {
     console.log(`Loaded project: ${projectId}`);
   }
 
-  // Get current project state
+  /**
+   * Get current project state.
+   */
   async getProjectState(): Promise<ProjectState> {
     if (!this.stateManager) {
       throw new Error("No project loaded");
@@ -84,7 +128,119 @@ export class Orchestrator {
     return await this.stateManager.getState();
   }
 
-  // Generate agent context for an agent
+  // ─── Phase execution (delegated to phase-executor) ───────────────────
+
+  /**
+   * Execute the current phase of the loaded project.
+   * Runs hiring session + team execution. Returns when complete or blocked on BigBoss.
+   */
+  async executeCurrentPhase(): Promise<PhaseResult> {
+    const config = await this.buildPhaseExecutorConfig();
+
+    try {
+      const result = await executePhase(config);
+      this.activeTeam = result.team || null;
+      return result;
+    } finally {
+      await this.closeMCPTools();
+    }
+  }
+
+  /**
+   * Run the project from the current phase through all remaining phases.
+   * Returns when all phases are complete or blocked on BigBoss.
+   */
+  async runFullProject(): Promise<PhaseResult> {
+    const config = await this.buildPhaseExecutorConfig();
+
+    try {
+      const result = await runProject(config);
+      this.activeTeam = result.team || null;
+      return result;
+    } finally {
+      await this.closeMCPTools();
+    }
+  }
+
+  /**
+   * Deliver a BigBoss reply and resume execution.
+   * Call this after a phase execution returns with blocked agents.
+   */
+  async deliverReplyAndResume(
+    messageId: string,
+    replyContent: string,
+  ): Promise<PhaseResult> {
+    if (!this.activeTeam) {
+      throw new Error(
+        "No active team to deliver reply to. Run executeCurrentPhase first.",
+      );
+    }
+
+    // Deliver the reply to the blocked agent
+    this.activeTeam.deliverMessageReply(messageId, replyContent);
+
+    // Resume execution
+    const config = await this.buildPhaseExecutorConfig();
+
+    try {
+      const result = await resumePhaseExecution(config, this.activeTeam);
+      this.activeTeam = result.team || null;
+      return result;
+    } finally {
+      await this.closeMCPTools();
+    }
+  }
+
+  /**
+   * Get the active team instance (for direct interaction if needed).
+   */
+  getActiveTeam(): AgentTeam | null {
+    return this.activeTeam;
+  }
+
+  // ─── State queries ───────────────────────────────────────────────────
+
+  /**
+   * Get list of active agents in the current project.
+   */
+  async getActiveAgents(): Promise<AgentRecord[]> {
+    if (!this.stateManager) {
+      throw new Error("No project loaded");
+    }
+    const state = await this.stateManager.getState();
+    return state.agents.filter((a) => a.status === "active");
+  }
+
+  /**
+   * Get list of tasks, optionally filtered.
+   */
+  async getTasks(filter?: {
+    status?: TaskStatus;
+    assignee?: string;
+    phase?: string;
+  }): Promise<TaskRecord[]> {
+    if (!this.stateManager) {
+      throw new Error("No project loaded");
+    }
+    const state = await this.stateManager.getState();
+    let tasks = state.tasks;
+
+    if (filter?.status) {
+      tasks = tasks.filter((t) => t.status === filter.status);
+    }
+    if (filter?.assignee) {
+      tasks = tasks.filter((t) => t.assignee === filter.assignee);
+    }
+    if (filter?.phase) {
+      tasks = tasks.filter((t) => t.phase === filter.phase);
+    }
+
+    return tasks;
+  }
+
+  /**
+   * Generate agent context (system prompt) for an agent.
+   */
   async generateAgentContext(agentName: string): Promise<string> {
     if (
       !this.stateManager ||
@@ -112,9 +268,32 @@ export class Orchestrator {
     );
   }
 
-  // Tool call handlers
+  /**
+   * Get tool policy config.
+   */
+  getToolPolicy(): ToolPolicyConfig | null {
+    return this.toolPolicy;
+  }
 
-  // Instantiate a new agent
+  /**
+   * Get the state manager (for direct state access from API server, etc.)
+   */
+  getStateManager(): StateManager | null {
+    return this.stateManager;
+  }
+
+  /**
+   * Get the waterfell root directory path.
+   */
+  getWaterfellRoot(): string {
+    return this.waterfellRoot;
+  }
+
+  // ─── State mutations (used by API server for direct state ops) ───────
+
+  /**
+   * Instantiate a new agent with the given role.
+   */
   async instantiateAgent(
     roleId: string,
     scopeRepos: string[],
@@ -130,11 +309,9 @@ export class Orchestrator {
       throw new Error(`Role ${roleId} not found`);
     }
 
-    // Allocate name
     const agentName = this.allocateName(roleDef, state);
-
-    // Create agent record
     const now = new Date().toISOString();
+
     const agent: AgentRecord = {
       name: agentName,
       role: roleId,
@@ -160,349 +337,19 @@ export class Orchestrator {
       scope_repos: scopeRepos,
     });
 
+    // Create log directories
+    const logPath = path.join(this.waterfellRoot, agent.log_path);
+    const summariesPath = path.join(this.waterfellRoot, agent.summaries_path);
+    await fs.mkdir(logPath, { recursive: true });
+    await fs.mkdir(summariesPath, { recursive: true });
+
     console.log(`Instantiated agent: ${agentName} (${roleId})`);
     return agentName;
   }
 
-  // Assign a task to an agent
-  async assignTask(
-    title: string,
-    brief: string,
-    assignee: string,
-    phase: string,
-    scopeRepos: string[],
-    dependsOn: string[],
-    createdBy: string,
-  ): Promise<string> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-
-    const state = await this.stateManager.getState();
-
-    // Generate task ID
-    const taskId = this.generateTaskId(state);
-
-    const now = new Date().toISOString();
-    const task: TaskRecord = {
-      id: taskId,
-      title,
-      phase,
-      status: "queued",
-      assignee,
-      scope_repos: scopeRepos,
-      depends_on: dependsOn,
-      brief_path: `projects/${state.project_id}/tasks/${taskId}/brief.md`,
-      notes_path: `projects/${state.project_id}/tasks/${taskId}/notes.md`,
-      created_at: now,
-      created_by: createdBy,
-    };
-
-    await this.stateManager.updateState((s) => {
-      s.tasks.push(task);
-
-      // Only set as current task if agent doesn't have one already
-      // Otherwise leave it queued
-      const agent = s.agents.find((a) => a.name === assignee);
-      if (agent && !agent.current_task_id) {
-        agent.current_task_id = taskId;
-      }
-    });
-
-    await this.stateManager.logEvent("task_created", createdBy, {
-      task_id: taskId,
-      title,
-      assignee,
-    });
-
-    console.log(`Created task: ${taskId} for ${assignee}`);
-
-    // Write task brief to file
-    const briefPath = path.join(this.waterfellRoot, task.brief_path);
-    await fs.mkdir(path.dirname(briefPath), { recursive: true });
-    await fs.writeFile(
-      briefPath,
-      `# Task Brief — ${taskId}: ${title}\n\n${brief}`,
-      "utf-8",
-    );
-    console.log(`Wrote task brief to ${task.brief_path}`);
-
-    // Auto-start the agent to work on this task if they don't have a current task
-    const agent = state.agents.find((a) => a.name === assignee);
-    if (
-      agent &&
-      agent.status === "active" &&
-      agent.current_task_id === taskId
-    ) {
-      console.log(`Auto-starting agent ${assignee} for task ${taskId}`);
-
-      // Activate the task
-      await this.activateTask(taskId, createdBy);
-
-      // Run agent asynchronously with brief in initial message
-      const initialMessage = `You have been assigned a new task: ${title} (${taskId})
-
-# Task Brief
-
-${brief}
-
-Begin working on this task.`;
-
-      this.runAgentSession(assignee, initialMessage).catch((err) => {
-        console.error(`Failed to auto-start agent ${assignee}: ${err.message}`);
-      });
-    } else if (
-      agent &&
-      agent.current_task_id &&
-      agent.current_task_id !== taskId
-    ) {
-      console.log(
-        `Task ${taskId} queued for ${assignee} (currently working on ${agent.current_task_id})`,
-      );
-    }
-
-    return taskId;
-  }
-
-  // Transition task to active
-  async activateTask(taskId: string, actor: string): Promise<void> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-
-    await this.stateManager.updateState((s) => {
-      const task = s.tasks.find((t) => t.id === taskId);
-      if (!task) {
-        throw new Error(`Task ${taskId} not found`);
-      }
-      if (task.status !== "queued" && task.status !== "blocked") {
-        throw new Error(
-          `Cannot activate task ${taskId} from status ${task.status}`,
-        );
-      }
-      task.status = "active";
-
-      // Update agent's current task
-      const agent = s.agents.find((a) => a.name === task.assignee);
-      if (agent) {
-        agent.current_task_id = taskId;
-      }
-    });
-
-    await this.stateManager.logEvent("task_state_changed", actor, {
-      task_id: taskId,
-      new_status: "active",
-    });
-  }
-
-  // Mark task as done
-  async markTaskComplete(
-    taskId: string,
-    actor: string,
-    completionSummary: string,
-  ): Promise<void> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-
-    let task: TaskRecord | undefined;
-    let taskCreator: string | undefined;
-
-    await this.stateManager.updateState((s) => {
-      task = s.tasks.find((t) => t.id === taskId);
-      if (!task) {
-        throw new Error(`Task ${taskId} not found`);
-      }
-      if (task.status !== "active") {
-        throw new Error(
-          `Cannot complete task ${taskId} from status ${task.status}`,
-        );
-      }
-      task.status = "done";
-      task.completed_at = new Date().toISOString();
-      taskCreator = task.created_by;
-
-      // Clear the agent's current task
-      const agent = s.agents.find((a) => a.name === actor);
-      if (agent && agent.current_task_id === taskId) {
-        agent.current_task_id = "";
-      }
-    });
-
-    // Check for queued tasks for this agent and start the next one
-    const state = await this.stateManager.getState();
-    const actorAgent = state.agents.find((a) => a.name === actor);
-    if (actorAgent && !actorAgent.current_task_id) {
-      // Find next queued task for this agent
-      const nextTask = state.tasks.find(
-        (t) => t.assignee === actor && t.status === "queued",
-      );
-
-      if (nextTask) {
-        console.log(
-          `Agent ${actor} completed ${taskId}, starting next queued task ${nextTask.id}`,
-        );
-
-        // Set as current task and activate
-        await this.stateManager.updateState((s) => {
-          const agent = s.agents.find((a) => a.name === actor);
-          if (agent) {
-            agent.current_task_id = nextTask.id;
-          }
-        });
-
-        await this.activateTask(nextTask.id, "Orchestrator");
-
-        // Load the brief to include in initial message
-        const briefPath = path.join(this.waterfellRoot, nextTask.brief_path);
-        let brief = "";
-        try {
-          const briefContent = await fs.readFile(briefPath, "utf-8");
-          // Remove the "# Task Brief — " header line if present
-          brief = briefContent.replace(/^# Task Brief[^\n]*\n+/, "");
-        } catch (error) {
-          brief = "(Brief not found)";
-        }
-
-        // Start agent on next task
-        const initialMessage = `You have been assigned a new task: ${nextTask.title} (${nextTask.id})
-
-# Task Brief
-
-${brief}
-
-Begin working on this task.`;
-
-        this.runAgentSession(actor, initialMessage).catch((err) => {
-          console.error(`Failed to auto-start agent ${actor}: ${err.message}`);
-        });
-      }
-    }
-
-    // Save completion summary to task notes
-    if (task) {
-      const notesPath = path.join(this.waterfellRoot, task.notes_path);
-      const completionNote = `
-## Completion Summary
-
-**Completed by**: ${actor}
-**Completed at**: ${task.completed_at}
-
-${completionSummary}
-`;
-
-      try {
-        // Append to existing notes or create new file
-        await fs.appendFile(notesPath, completionNote, "utf-8");
-      } catch (error) {
-        // If file doesn't exist, create it with the completion note
-        await fs.mkdir(path.dirname(notesPath), { recursive: true });
-        await fs.writeFile(notesPath, completionNote, "utf-8");
-      }
-    }
-
-    await this.stateManager.logEvent("task_state_changed", actor, {
-      task_id: taskId,
-      new_status: "done",
-    });
-
-    console.log(`Task ${taskId} marked as done by ${actor}`);
-
-    // Auto-notify the Manager (task creator) about completion
-    if (task && taskCreator && taskCreator !== actor) {
-      const notificationMessage = `Task ${taskId} («${task.title}») has been completed.\n\n${completionSummary}`;
-      await this.tell(actor, taskCreator, notificationMessage, undefined);
-      console.log(`Sent completion notification to ${taskCreator}`);
-    }
-  }
-
-  // Accept task (Manager or Big Boss only)
-  async acceptTask(taskId: string, actor: string): Promise<void> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-
-    await this.stateManager.updateState((s) => {
-      const task = s.tasks.find((t) => t.id === taskId);
-      if (!task) {
-        throw new Error(`Task ${taskId} not found`);
-      }
-      if (task.status !== "done") {
-        throw new Error(
-          `Cannot accept task ${taskId} from status ${task.status}`,
-        );
-      }
-      task.status = "accepted";
-      task.accepted_at = new Date().toISOString();
-    });
-
-    await this.stateManager.logEvent("task_state_changed", actor, {
-      task_id: taskId,
-      new_status: "accepted",
-    });
-
-    console.log(`Task ${taskId} accepted by ${actor}`);
-  }
-
-  // Block task
-  async blockTask(
-    taskId: string,
-    actor: string,
-    reason: string,
-  ): Promise<void> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-
-    await this.stateManager.updateState((s) => {
-      const task = s.tasks.find((t) => t.id === taskId);
-      if (!task) {
-        throw new Error(`Task ${taskId} not found`);
-      }
-      if (task.status !== "active") {
-        throw new Error(
-          `Cannot block task ${taskId} from status ${task.status}`,
-        );
-      }
-      task.status = "blocked";
-    });
-
-    await this.stateManager.logEvent("task_state_changed", actor, {
-      task_id: taskId,
-      new_status: "blocked",
-      reason,
-    });
-
-    console.log(`Task ${taskId} blocked by ${actor}: ${reason}`);
-  }
-
-  // Declare phase contract (Manager only)
-  async declarePhaseContract(phase: string, actor: string): Promise<void> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-
-    await this.stateManager.updateState((s) => {
-      const contract = s.phase_contracts.find((pc) => pc.phase === phase);
-      if (!contract) {
-        throw new Error(`Phase ${phase} not found`);
-      }
-      if (contract.status !== "not_started") {
-        throw new Error(`Phase ${phase} already declared`);
-      }
-      contract.status = "active";
-      contract.declared_by = actor;
-      contract.declared_at = new Date().toISOString();
-    });
-
-    await this.stateManager.logEvent("phase_contract_declared", actor, {
-      phase,
-    });
-
-    console.log(`Phase contract declared for ${phase} by ${actor}`);
-  }
-
-  // Complete phase (Manager only)
+  /**
+   * Complete a phase and transition to the next.
+   */
   async completePhase(phase: string, actor: string): Promise<void> {
     if (!this.stateManager || !this.phases) {
       throw new Error("Orchestrator not initialized");
@@ -519,7 +366,6 @@ ${completionSummary}
       );
     }
 
-    // Find next phase
     const currentPhaseDef = this.phases.phases.find((p) => p.id === phase);
     if (!currentPhaseDef) {
       throw new Error(`Phase definition for ${phase} not found`);
@@ -530,7 +376,10 @@ ${completionSummary}
     );
 
     await this.stateManager.updateState((s) => {
-      contract.status = "complete";
+      const c = s.phase_contracts.find((pc) => pc.phase === phase);
+      if (c) {
+        c.status = "complete";
+      }
       if (nextPhaseDef) {
         s.current_phase = nextPhaseDef.id;
         s.phase_entered_at = new Date().toISOString();
@@ -545,72 +394,10 @@ ${completionSummary}
     console.log(`Phase ${phase} completed by ${actor}`);
   }
 
-  // Skip phase (Manager only)
-  async skipPhase(phase: string, actor: string, reason: string): Promise<void> {
-    if (!this.stateManager || !this.phases) {
-      throw new Error("Orchestrator not initialized");
-    }
-
-    const state = await this.stateManager.getState();
-    const contract = state.phase_contracts.find((pc) => pc.phase === phase);
-    if (!contract) {
-      throw new Error(`Phase ${phase} not found`);
-    }
-
-    // Find next phase
-    const currentPhaseDef = this.phases.phases.find((p) => p.id === phase);
-    if (!currentPhaseDef) {
-      throw new Error(`Phase definition for ${phase} not found`);
-    }
-
-    const nextPhaseDef = this.phases.phases.find(
-      (p) => p.order === currentPhaseDef.order + 1,
-    );
-
-    await this.stateManager.updateState((s) => {
-      contract.status = "skipped";
-      if (nextPhaseDef) {
-        s.current_phase = nextPhaseDef.id;
-        s.phase_entered_at = new Date().toISOString();
-      }
-    });
-
-    await this.stateManager.logEvent("phase_skipped", actor, {
-      phase,
-      reason,
-      next_phase: nextPhaseDef?.id || "none",
-    });
-
-    console.log(`Phase ${phase} skipped by ${actor}: ${reason}`);
-  }
-
-  // Increment agent day
-  async incrementAgentDay(agentName: string): Promise<void> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-
-    await this.stateManager.updateState((s) => {
-      const agent = s.agents.find((a) => a.name === agentName);
-      if (!agent) {
-        throw new Error(`Agent ${agentName} not found`);
-      }
-      agent.day += 1;
-      agent.day_status = "ok";
-    });
-
-    await this.stateManager.logEvent("day_ended", agentName, {
-      agent_name: agentName,
-      new_day: (await this.stateManager.getState()).agents.find(
-        (a) => a.name === agentName,
-      )!.day,
-    });
-
-    console.log(`Agent ${agentName} day incremented`);
-  }
-
-  // Retire agent
-  async retireAgent(agentName: string, actor: string): Promise<void> {
+  /**
+   * Retire an agent.
+   */
+  async retireAgent(agentName: string): Promise<void> {
     if (!this.stateManager) {
       throw new Error("No project loaded");
     }
@@ -623,190 +410,73 @@ ${completionSummary}
       agent.status = "inactive";
     });
 
-    await this.stateManager.logEvent("agent_retired", actor, {
+    await this.stateManager.logEvent("agent_retired", "Orchestrator", {
       agent_name: agentName,
     });
 
-    console.log(`Agent ${agentName} retired by ${actor}`);
+    console.log(`Agent ${agentName} retired`);
   }
 
-  // Ask another agent or Big Boss
-  async ask(fromAgent: string, to: string, question: string): Promise<string> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
+  // ─── Private helpers ─────────────────────────────────────────────────
 
-    const state = await this.stateManager.getState();
-
-    // Verify from agent exists
-    const agent = state.agents.find((a) => a.name === fromAgent);
-    if (!agent) {
-      throw new Error(`Agent ${fromAgent} not found`);
-    }
-
-    // Generate message ID
-    const messageId = this.generateMessageId(state);
-    const now = new Date().toISOString();
-
-    // Create message record
-    await this.stateManager.updateState((s) => {
-      if (!s.messages) {
-        s.messages = [];
-      }
-
-      s.messages.push({
-        id: messageId,
-        from: fromAgent,
-        to,
-        type: "ask",
-        message_path: `projects/${s.project_id}/messages/${messageId}.md`,
-        created_at: now,
-        status: "pending",
-      });
-
-      // Set agent to waiting
-      const waitingAgent = s.agents.find((a) => a.name === fromAgent);
-      if (waitingAgent) {
-        waitingAgent.waiting_for_message_id = messageId;
-      }
-    });
-
-    // Write message content to file
-    const messagePath = path.join(
-      this.waterfellRoot,
-      "projects",
-      state.project_id,
-      "messages",
-      `${messageId}.md`,
-    );
-    await fs.mkdir(path.dirname(messagePath), { recursive: true });
-    await fs.writeFile(
-      messagePath,
-      `# Message ${messageId}\n\nFrom: ${fromAgent}\nTo: ${to}\nType: ask\n\n${question}\n`,
-    );
-
-    await this.stateManager.logEvent("message_sent", fromAgent, {
-      message_id: messageId,
-      to,
-      type: "ask",
-    });
-
-    console.log(`Ask sent from ${fromAgent} to ${to}: ${messageId}`);
-    return messageId;
-  }
-
-  // Tell another agent or Big Boss
-  async tell(
-    fromAgent: string,
-    to: string,
-    message: string,
-    inReplyTo?: string,
-  ): Promise<string> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-
-    const state = await this.stateManager.getState();
-
-    // Verify from agent exists (or is BigBoss)
-    if (fromAgent !== "BigBoss") {
-      const agent = state.agents.find((a) => a.name === fromAgent);
-      if (!agent) {
-        throw new Error(`Agent ${fromAgent} not found`);
-      }
-    }
-
-    // Generate message ID
-    const messageId = this.generateMessageId(state);
-    const now = new Date().toISOString();
-
-    // Create message record
-    await this.stateManager.updateState((s) => {
-      if (!s.messages) {
-        s.messages = [];
-      }
-
-      s.messages.push({
-        id: messageId,
-        from: fromAgent,
-        to,
-        type: "tell",
-        message_path: `projects/${s.project_id}/messages/${messageId}.md`,
-        created_at: now,
-        status: "delivered",
-        in_reply_to: inReplyTo,
-      });
-
-      // If this is a reply to an ask, mark that ask as answered
-      if (inReplyTo) {
-        const originalAsk = s.messages?.find((m) => m.id === inReplyTo);
-        if (originalAsk && originalAsk.type === "ask") {
-          originalAsk.status = "answered";
-        }
-
-        // Clear waiting status on the agent who asked
-        const waitingAgent = s.agents.find(
-          (a) => a.waiting_for_message_id === inReplyTo,
-        );
-        if (waitingAgent) {
-          waitingAgent.waiting_for_message_id = "";
-        }
-      }
-    });
-
-    // Write message content to file
-    const messagePath = path.join(
-      this.waterfellRoot,
-      "projects",
-      state.project_id,
-      "messages",
-      `${messageId}.md`,
-    );
-    await fs.mkdir(path.dirname(messagePath), { recursive: true });
-    await fs.writeFile(
-      messagePath,
-      `# Message ${messageId}\n\nFrom: ${fromAgent}\nTo: ${to}\nType: tell${inReplyTo ? `\nIn reply to: ${inReplyTo}` : ""}\n\n${message}\n`,
-    );
-
-    await this.stateManager.logEvent(
-      inReplyTo ? "message_replied" : "message_sent",
-      fromAgent,
-      {
-        message_id: messageId,
-        to,
-        type: "tell",
-        in_reply_to: inReplyTo,
-      },
-    );
-
-    console.log(
-      `Tell sent from ${fromAgent} to ${to}: ${messageId}${inReplyTo ? ` (reply to ${inReplyTo})` : ""}`,
-    );
-
-    // Auto-start the recipient agent if they're active and not waiting
-    // Managers can be started without a task (for coordination)
-    // Other agents need an active task
-    const recipientAgent = state.agents.find((a) => a.name === to);
+  /**
+   * Build the PhaseExecutorConfig from current orchestrator state.
+   * Creates MCP tools if not already open.
+   */
+  private async buildPhaseExecutorConfig(): Promise<PhaseExecutorConfig> {
     if (
-      recipientAgent &&
-      recipientAgent.status === "active" &&
-      !recipientAgent.waiting_for_message_id &&
-      (recipientAgent.role === "manager" || recipientAgent.current_task_id)
+      !this.stateManager ||
+      !this.workspace ||
+      !this.roles ||
+      !this.phases ||
+      !this.toolPolicy
     ) {
-      console.log(`Auto-starting agent ${to} to deliver message ${messageId}`);
-      // Run agent asynchronously to deliver the message
-      this.runAgentSession(
-        to,
-        `You have received a message from ${fromAgent}. Check your [Pending Messages] section.`,
-      ).catch((err) => {
-        console.error(`Failed to auto-start agent ${to}:`, err);
-      });
+      throw new Error("Orchestrator not fully initialized");
     }
 
-    return messageId;
+    const state = await this.stateManager.getState();
+
+    // Create shared MCP tools for the phase if not already open
+    if (!this.mcpTools) {
+      console.log("Creating shared MCP tools for phase execution...");
+      this.mcpTools = await createMCPTools();
+      console.log(
+        `MCP tools available: ${Object.keys(this.mcpTools.tools).join(", ")}`,
+      );
+    }
+
+    const modelConfig = getModelConfig();
+
+    return {
+      waterfellRoot: this.waterfellRoot,
+      projectId: state.project_id,
+      stateManager: this.stateManager,
+      workspace: this.workspace,
+      roles: this.roles,
+      phases: this.phases,
+      toolPolicy: this.toolPolicy,
+      modelConfig,
+      agentContextAssembler: this.agentContextAssembler,
+      domainTools: this.mcpTools.tools as any,
+      onBigBossQuestion: this.onBigBossQuestion,
+      onTranscriptUpdate: this.onTranscriptUpdate,
+    };
   }
 
-  // Helper: allocate unique agent name
+  /**
+   * Close MCP tools to release resources.
+   */
+  private async closeMCPTools(): Promise<void> {
+    if (this.mcpTools) {
+      console.log("Closing shared MCP tools...");
+      await this.mcpTools.close();
+      this.mcpTools = null;
+    }
+  }
+
+  /**
+   * Allocate a unique name for an agent from the role's name pool.
+   */
   private allocateName(
     role: { id: string; names: string[] },
     state: ProjectState,
@@ -831,114 +501,5 @@ ${completionSummary}
     }
 
     throw new Error(`No available names for role ${role.id}`);
-  }
-
-  // Helper: generate task ID
-  private generateTaskId(state: ProjectState): string {
-    const existingTasks = state.tasks.length;
-    const nextNum = existingTasks;
-    return `T-${String(nextNum).padStart(4, "0")}`;
-  }
-
-  // Helper: generate message ID
-  private generateMessageId(state: ProjectState): string {
-    const existingMessages = state.messages?.length || 0;
-    const nextNum = existingMessages;
-    return `M-${String(nextNum).padStart(4, "0")}`;
-  }
-
-  // Get list of active agents
-  async getActiveAgents(): Promise<AgentRecord[]> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-    const state = await this.stateManager.getState();
-    return state.agents.filter((a) => a.status === "active");
-  }
-
-  // Get list of tasks
-  async getTasks(filter?: {
-    status?: TaskStatus;
-    assignee?: string;
-  }): Promise<TaskRecord[]> {
-    if (!this.stateManager) {
-      throw new Error("No project loaded");
-    }
-    const state = await this.stateManager.getState();
-    let tasks = state.tasks;
-
-    if (filter?.status) {
-      tasks = tasks.filter((t) => t.status === filter.status);
-    }
-    if (filter?.assignee) {
-      tasks = tasks.filter((t) => t.assignee === filter.assignee);
-    }
-
-    return tasks;
-  }
-
-  // Get tool policy config
-  getToolPolicy(): ToolPolicyConfig | null {
-    return this.toolPolicy;
-  }
-
-  // Run an agent session (for auto-starting Manager or manual agent execution)
-  async runAgentSession(
-    agentName: string,
-    initialMessage: string,
-    onTranscriptUpdate?: any,
-  ): Promise<string> {
-    if (!this.stateManager || !this.toolPolicy) {
-      throw new Error("Orchestrator not fully initialized");
-    }
-
-    const state = await this.stateManager.getState();
-    const agent = state.agents.find((a) => a.name === agentName);
-    if (!agent) {
-      throw new Error(`Agent ${agentName} not found`);
-    }
-
-    // Generate agent context
-    const agentContext = await this.generateAgentContext(agentName);
-
-    // Create coordination tools
-    const coordinationTools = createCoordinationTools({
-      orchestrator: this,
-      projectId: state.project_id,
-      agentName: agentName,
-    });
-
-    // Filter tools by policy
-    const { getAllowedTools } = await import("./tool-filter.js");
-    const allowedToolNames = getAllowedTools({
-      role: agent.role,
-      phase: state.current_phase,
-      toolPolicy: this.toolPolicy,
-    });
-    console.log(
-      `Agent ${agentName} (${agent.role}) allowed tools:`,
-      allowedToolNames.join(", "),
-    );
-
-    const filteredCoordinationTools = filterToolsByPolicy(coordinationTools, {
-      role: agent.role,
-      phase: state.current_phase,
-      toolPolicy: this.toolPolicy,
-    });
-
-    // Run agent session using agentic-loop wrapper
-    const result = await runWaterfellAgentSession({
-      agentName: agentName,
-      agentContext,
-      initialMessage,
-      coordinationTools: filteredCoordinationTools,
-      allowedTools: allowedToolNames,
-      projectId: state.project_id,
-      agentDay: agent.day,
-      maxTurns: 50,
-      onTranscriptUpdate,
-    });
-
-    return result.finalOutput;
   }
 }
