@@ -606,6 +606,16 @@ button:disabled {
     overflow-y: auto;
 }
 
+.code-block.tool-params-json {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    overflow: visible;
+    max-height: none;
+    margin: 4px 0 0 0;
+}
+
 .tool-params-json code {
     color: var(--text-secondary);
     font-size: 12px;
@@ -655,6 +665,15 @@ button:disabled {
     overflow-y: auto;
 }
 
+.code-block.tool-result-code {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    overflow: visible;
+    max-height: none;
+}
+
 .tool-result-code code {
     color: var(--text-primary);
     font-size: 12px;
@@ -675,6 +694,42 @@ button:disabled {
 
 .tool-result-command code {
     color: var(--accent);
+}
+
+/* ─── Shiki CodeBlock wrapper ─────────────────────────────────────────────── */
+
+.code-block {
+    margin: 0;
+    font-size: 12px;
+}
+
+.code-block pre {
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    max-height: 400px;
+    overflow-y: auto;
+    font-size: 12px;
+}
+
+.code-block pre code {
+    font-size: 12px;
+    background: transparent;
+    padding: 0;
+}
+
+.code-block.tool-result-default pre {
+    max-height: 200px;
+}
+
+.code-block.tool-result-command pre {
+    border-left: 3px solid var(--accent);
+}
+
+.code-block.tool-params-json pre {
+    max-height: 300px;
 }
 
 /* Search text */

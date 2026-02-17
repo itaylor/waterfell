@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { TranscriptEntry } from "../../../src/api-types";
+import { CodeBlock, langFromFilePath } from "./CodeBlock";
 
 interface ToolCallCardProps {
   callEntry: TranscriptEntry;
@@ -115,9 +116,11 @@ export function ToolCallCard({
             <summary className="tool-params-summary">
               {paramsOpen ? "Hide" : "Show"} raw parameters
             </summary>
-            <pre className="tool-params-json">
-              <code>{JSON.stringify(callArgs, null, 2)}</code>
-            </pre>
+            <CodeBlock
+              code={JSON.stringify(callArgs, null, 2)}
+              language="json"
+              className="tool-params-json"
+            />
           </details>
         )}
 
@@ -125,9 +128,11 @@ export function ToolCallCard({
         {!isPending && !isLoading && isError && rawResult && (
           <details className="tool-params-details">
             <summary className="tool-params-summary">Raw error</summary>
-            <pre className="tool-params-json">
-              <code>{JSON.stringify(rawResult, null, 2)}</code>
-            </pre>
+            <CodeBlock
+              code={JSON.stringify(rawResult, null, 2)}
+              language="json"
+              className="tool-params-json"
+            />
           </details>
         )}
       </div>
@@ -299,9 +304,11 @@ function ReadFileResult({ args, result }: { args: any; result: any }) {
     <div className="tool-result-read-file">
       <div className="tool-result-file-path">{filePath}</div>
       {fileContents !== null ? (
-        <pre className="tool-result-code">
-          <code>{fileContents}</code>
-        </pre>
+        <CodeBlock
+          code={fileContents}
+          language={langFromFilePath(filePath)}
+          className="tool-result-code"
+        />
       ) : (
         <DefaultResult result={result} />
       )}
@@ -333,13 +340,17 @@ function CreateFileResult({ args, result }: { args: any; result: any }) {
         )}
       </div>
       {contents ? (
-        <pre className="tool-result-code">
-          <code>{contents}</code>
-        </pre>
+        <CodeBlock
+          code={contents}
+          language={langFromFilePath(filePath)}
+          className="tool-result-code"
+        />
       ) : resultInfo ? (
-        <pre className="tool-result-code">
-          <code>{resultInfo}</code>
-        </pre>
+        <CodeBlock
+          code={resultInfo}
+          language={langFromFilePath(filePath)}
+          className="tool-result-code"
+        />
       ) : null}
     </div>
   );
@@ -438,13 +449,15 @@ function SearchTextResult({ args, result }: { args: any; result: any }) {
           ))}
         </div>
       ) : (
-        <pre className="tool-result-code">
-          <code>
-            {typeof result === "string"
+        <CodeBlock
+          code={
+            typeof result === "string"
               ? result
-              : JSON.stringify(result, null, 2)}
-          </code>
-        </pre>
+              : JSON.stringify(result, null, 2)
+          }
+          language="text"
+          className="tool-result-code"
+        />
       )}
     </div>
   );
@@ -491,9 +504,11 @@ function TaskCompleteResult({ args }: { args: any }) {
       {result && (
         <details className="tool-params-details">
           <summary className="tool-params-summary">Details</summary>
-          <pre className="tool-params-json">
-            <code>{JSON.stringify(result, null, 2)}</code>
-          </pre>
+          <CodeBlock
+            code={JSON.stringify(result, null, 2)}
+            language="json"
+            className="tool-params-json"
+          />
         </details>
       )}
     </div>
@@ -566,9 +581,11 @@ function ApplyPatchResult({ args, result }: { args: any; result: any }) {
     <div className="tool-result-apply-patch">
       <div className="tool-result-file-path">{filePath}</div>
       {patch && (
-        <pre className="tool-result-code tool-result-diff">
-          <code>{patch}</code>
-        </pre>
+        <CodeBlock
+          code={patch}
+          language="diff"
+          className="tool-result-code tool-result-diff"
+        />
       )}
       {text && <div className="tool-result-meta">{truncate(text, 200)}</div>}
     </div>
@@ -587,13 +604,13 @@ function DockerShellResult({ args, result }: { args: any; result: any }) {
 
   return (
     <div className="tool-result-docker-shell">
-      <pre className="tool-result-code tool-result-command">
-        <code>$ {command}</code>
-      </pre>
+      <CodeBlock
+        code={`$ ${command}`}
+        language="bash"
+        className="tool-result-code tool-result-command"
+      />
       {output && (
-        <pre className="tool-result-code">
-          <code>{output}</code>
-        </pre>
+        <CodeBlock code={output} language="text" className="tool-result-code" />
       )}
     </div>
   );
@@ -608,10 +625,13 @@ function DefaultResult({ result }: { result: any }) {
   if (result == null) return null;
   const text =
     typeof result === "string" ? result : JSON.stringify(result, null, 2);
+  const lang = typeof result === "object" ? "json" : "text";
   return (
-    <pre className="tool-result-code tool-result-default">
-      <code>{text}</code>
-    </pre>
+    <CodeBlock
+      code={text}
+      language={lang}
+      className="tool-result-code tool-result-default"
+    />
   );
 }
 

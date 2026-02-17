@@ -16,7 +16,8 @@
     "immersed-react": "^2.0.1",
     "react": "^19.0.0",
     "react-aria-components": "^1.5.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "shiki": "^3.22.0"
   },
   "devDependencies": {
     "@parcel/transformer-typescript-tsc": "^2.16.3",
