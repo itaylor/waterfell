@@ -39,6 +39,11 @@ export function CreateProjectView() {
       const result: CreateProjectResult = await api.createProject(request);
 
       if (result.success) {
+        // Start phase execution (hiring session + team)
+        api.runPhase(result.project_id).catch((err: any) => {
+          console.error("Failed to start phase execution:", err);
+        });
+
         // Navigate to the new project
         await navigate("/project/:projectId", { projectId: result.project_id });
       } else {

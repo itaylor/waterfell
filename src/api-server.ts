@@ -27,8 +27,7 @@ function logError<T extends (...args: any[]) => Promise<any>>(fn: T): T {
     try {
       return await fn(...args);
     } catch (error: any) {
-      console.error(`RPC method error:`, error.message);
-      console.error("Stack:", error.stack);
+      console.error(`RPC method error:`, error);
       throw error;
     }
   }) as T;
@@ -50,24 +49,23 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
     this.uiNotifications = ui;
   }
 
-  // Get callback for transcript updates
+  // Get callback for transcript updates.
+  // TranscriptManager calls this with just metadata; we extract the routing fields from it.
   getTranscriptUpdateCallback() {
-    return async (
-      projectId: string,
-      agentName: string,
-      day: number,
-      metadata: TranscriptMetadata,
-    ) => {
+    return async (metadata: TranscriptMetadata) => {
       if (this.uiNotifications) {
         try {
           await this.uiNotifications.onTranscriptUpdate(
-            projectId,
-            agentName,
-            day,
+            metadata.project_id,
+            metadata.agent_name,
+            metadata.agent_day,
             metadata,
           );
-        } catch (error) {
-          console.error("Error sending transcript update to UI:", error);
+        } catch (error: any) {
+          console.error(
+            "Error sending transcript update to UI:",
+            error?.stack || error,
+          );
         }
       }
     };
@@ -405,7 +403,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
           );
         })
         .catch((err: any) => {
-          console.error(`Failed to resume after reply: ${err.message}`);
+          console.error(`Failed to resume after reply:`, err);
         });
     })();
   }
@@ -423,7 +421,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
           );
         })
         .catch((err: any) => {
-          console.error(`Phase execution failed: ${err.message}`);
+          console.error(`Phase execution failed:`, err);
         });
 
       return {

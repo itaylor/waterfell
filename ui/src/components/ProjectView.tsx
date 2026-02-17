@@ -87,7 +87,7 @@ function ProjectViewContent({ projectId }: ProjectViewContentProps) {
           </div>
           <div className="status-item">
             <span>Tasks:</span>
-            <span>{state.tasks.length}</span>
+            <span>{state.tasks?.length || 0}</span>
           </div>
         </div>
       </div>
@@ -188,9 +188,9 @@ function OverviewTab({ projectId, state }: OverviewTabProps) {
       </div>
 
       <div className="project-section">
-        <h3>Tasks ({state.tasks.length})</h3>
+        <h3>Tasks ({state.tasks?.length || 0})</h3>
         <div className="tasks-list">
-          {state.tasks.map((task: any) => (
+          {state.tasks?.map((task: any) => (
             <div key={task.id} className="task-card">
               <div className="task-header">
                 <span className="task-id">{task.id}</span>

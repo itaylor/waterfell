@@ -470,6 +470,9 @@ async function runTeamExecution(
   }
 
   // Create the team
+  // Track active TranscriptManagers so we can complete them when agents finish
+  const agentTranscripts = new Map<string, TranscriptManager>();
+
   const team = createAgentTeam({
     teamId: `${config.projectId}-${phase}`,
     goal: buildPhaseGoal(state, phase),
@@ -486,6 +489,51 @@ async function runTeamExecution(
     resumeFrom,
     maxTurnsPerSession: 50,
     logger,
+    sessionCallbacksFactory: async (agentId: string) => {
+      const agent = state.agents.find((a) => a.name === agentId);
+      const transcript = new TranscriptManager(
+        config.projectId,
+        agentId,
+        agent?.day || 1,
+        config.onTranscriptUpdate,
+      );
+      await transcript.initialize();
+      agentTranscripts.set(agentId, transcript);
+
+      return {
+        onAssistantMessage: async (
+          _sessionId: string,
+          text: string,
+          turn: number,
+        ) => {
+          await transcript.addEntry("assistant_text", text, { turn });
+        },
+        onToolCall: async (_sessionId: string, info: any) => {
+          const content = `# Tool Call: ${info.toolName}\n\n\`\`\`json\n${JSON.stringify(info.args, null, 2)}\n\`\`\``;
+          await transcript.addEntry("tool_call", content, {
+            turn: info.turn,
+            tool_name: info.toolName,
+          });
+        },
+        onToolResult: async (_sessionId: string, info: any) => {
+          const content = `# Tool Result: ${info.toolName}\n\n\`\`\`json\n${JSON.stringify(info.result, null, 2)}\n\`\`\``;
+          await transcript.addEntry("tool_result", content, {
+            turn: info.turn,
+            tool_name: info.toolName,
+          });
+        },
+        onError: async (_sessionId: string, info: any) => {
+          console.error(`  Error in ${info.phase}:`, info.error);
+          const errorContent = `**Error in ${info.phase}:** ${info.error.message}`;
+          await transcript.addEntry("error", errorContent, {
+            turn: info.turn,
+          });
+        },
+        onComplete: async () => {
+          await transcript.complete();
+        },
+      };
+    },
     callbacks: {
       onTaskCreated: async (task: TeamTask) => {
         logger.info(`Task created: ${task.id} — ${task.title}`);

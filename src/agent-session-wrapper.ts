@@ -195,7 +195,7 @@ export async function runWaterfellAgentSession(
         },
 
         onError: async (_sessionId: string, info: ErrorInfo) => {
-          console.error(`  Error in ${info.phase}: ${info.error.message}`);
+          console.error(`  Error in ${info.phase}:`, info.error);
           const errorContent = `**Error in ${info.phase}:** ${info.error.message}`;
           await transcript.addEntry("error", errorContent, {
             turn: info.turn,

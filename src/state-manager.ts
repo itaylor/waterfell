@@ -19,6 +19,12 @@ export class StateManager {
   async loadState(): Promise<ProjectState> {
     const content = await fs.readFile(this.statePath, "utf-8");
     this.state = TOML.parse(content) as ProjectState;
+    // Normalize arrays that TOML omits when empty
+    this.state.tasks = this.state.tasks || [];
+    this.state.messages = this.state.messages || [];
+    this.state.agents = this.state.agents || [];
+    this.state.phase_contracts = this.state.phase_contracts || [];
+    this.state.repo_state = this.state.repo_state || [];
     return this.state;
   }
 
