@@ -21,6 +21,7 @@ import type {
 } from "./api-types.js";
 import * as TOML from "@iarna/toml";
 import { TranscriptManager } from "./transcript-manager.js";
+import type { ProjectState } from "./types.js";
 
 function logError<T extends (...args: any[]) => Promise<any>>(fn: T): T {
   return (async (...args: any[]) => {
@@ -64,6 +65,26 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         } catch (error: any) {
           console.error(
             "Error sending transcript update to UI:",
+            error?.stack || error,
+          );
+        }
+      }
+    };
+  }
+
+  // Get callback for project state updates.
+  // Wired to StateManager.onChange so every state save pushes to the UI.
+  getProjectStateUpdateCallback() {
+    return async (state: ProjectState) => {
+      if (this.uiNotifications) {
+        try {
+          await this.uiNotifications.onProjectStateUpdate(
+            state.project_id,
+            state,
+          );
+        } catch (error: any) {
+          console.error(
+            "Error sending project state update to UI:",
             error?.stack || error,
           );
         }

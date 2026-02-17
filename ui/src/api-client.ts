@@ -6,7 +6,11 @@ import type {
   BigBossUINotifications,
   TranscriptMetadata,
 } from "../../src/api-types";
-import { setConnectionStatus, setTranscriptMetadata } from "./State";
+import {
+  setConnectionStatus,
+  setTranscriptMetadata,
+  setProjectState,
+} from "./State";
 import type { ProjectState } from "../../src/types";
 
 // Determine WebSocket URL based on current location
@@ -32,10 +36,10 @@ const uiNotifications: BigBossUINotifications = {
 
   async onProjectStateUpdate(
     projectId: string,
-    _state: ProjectState,
+    state: ProjectState,
   ): Promise<void> {
     console.log(`Project state update: ${projectId}`);
-    // Could trigger a refresh or update local state
+    setProjectState(projectId, state);
   },
 };
 

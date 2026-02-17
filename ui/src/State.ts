@@ -2,6 +2,7 @@
 
 import { init } from "immersed-react";
 import type { TranscriptMetadata } from "../../src/api-types";
+import type { ProjectState } from "../../src/types";
 
 // Define the application state type
 export type AppState = {
@@ -17,6 +18,9 @@ export type AppState = {
     | "connected"
     | "disconnected"
     | "reconnecting";
+
+  // Project states indexed by projectId (pushed from server via onProjectStateUpdate)
+  projectStates: Record<string, ProjectState>;
 
   // Transcript metadata indexed by: projectId -> agentName -> day -> metadata
   transcripts: Record<
@@ -36,6 +40,7 @@ const initialState: AppState = {
   selectedProjectId: null,
   refreshCounter: 0,
   connectionStatus: "connecting",
+  projectStates: {},
   transcripts: {},
   transcriptContent: {},
 };
@@ -68,6 +73,13 @@ export const triggerRefresh = () => {
 export const setConnectionStatus = (status: AppState["connectionStatus"]) => {
   update((state) => {
     state.connectionStatus = status;
+  });
+};
+
+// Project state updates (pushed from server)
+export const setProjectState = (projectId: string, state: ProjectState) => {
+  update((s) => {
+    s.projectStates[projectId] = state;
   });
 };
 

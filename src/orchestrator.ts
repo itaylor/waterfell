@@ -58,6 +58,7 @@ export class Orchestrator {
   // Callbacks for UI notifications
   private onBigBossQuestion?: (info: BigBossQuestion) => void;
   private onTranscriptUpdate?: (metadata: any) => void;
+  private onProjectStateUpdate?: (state: ProjectState) => void;
 
   constructor(waterfellRoot: string) {
     this.waterfellRoot = waterfellRoot;
@@ -86,9 +87,11 @@ export class Orchestrator {
   setCallbacks(callbacks: {
     onBigBossQuestion?: (info: BigBossQuestion) => void;
     onTranscriptUpdate?: (metadata: any) => void;
+    onProjectStateUpdate?: (state: ProjectState) => void;
   }): void {
     this.onBigBossQuestion = callbacks.onBigBossQuestion;
     this.onTranscriptUpdate = callbacks.onTranscriptUpdate;
+    this.onProjectStateUpdate = callbacks.onProjectStateUpdate;
   }
 
   // ─── Project lifecycle ───────────────────────────────────────────────
@@ -104,6 +107,7 @@ export class Orchestrator {
 
     const result = await this.projectCreator.createProject(request);
     this.stateManager = result.stateManager;
+    this.wireStateManagerOnChange();
 
     return result.projectId;
   }
@@ -115,7 +119,16 @@ export class Orchestrator {
     const projectRoot = path.join(this.waterfellRoot, "projects", projectId);
     this.stateManager = new StateManager(projectRoot);
     await this.stateManager.loadState();
+    this.wireStateManagerOnChange();
     console.log(`Loaded project: ${projectId}`);
+  }
+
+  /** Wire the state manager's onChange to push project state updates to the UI */
+  private wireStateManagerOnChange(): void {
+    if (this.stateManager && this.onProjectStateUpdate) {
+      const callback = this.onProjectStateUpdate;
+      this.stateManager.setOnChange((state) => callback(state));
+    }
   }
 
   /**

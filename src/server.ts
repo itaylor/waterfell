@@ -147,9 +147,10 @@ export class WaterfellServer {
       this.orchestrator,
     );
 
-    // Wire up UI notification callbacks so transcript updates reach the UI
+    // Wire up UI notification callbacks so transcript/state updates reach the UI
     this.orchestrator.setCallbacks({
       onTranscriptUpdate: this.apiServer.getTranscriptUpdateCallback(),
+      onProjectStateUpdate: this.apiServer.getProjectStateUpdateCallback(),
     });
 
     return new Promise((resolve) => {

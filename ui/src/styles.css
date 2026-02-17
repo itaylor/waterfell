@@ -971,6 +971,13 @@ button:disabled {
     color: var(--text-muted);
 }
 
+.loading-inline {
+    color: var(--text-muted);
+    font-style: italic;
+    font-size: 0.85em;
+    padding: 4px 0;
+}
+
 .loading::before {
     content: "⟳";
     display: inline-block;

@@ -1,7 +1,7 @@
 // AgentTranscriptView component - displays structured agent transcripts with real-time updates
 
-import React, { useMemo, useEffect } from "react";
-import { useCapnWeb, getCapnWebStub } from "../api-client";
+import React, { useMemo, useEffect, useRef, useCallback } from "react";
+import { getCapnWebStub } from "../api-client";
 import {
   useSelector,
   setTranscriptMetadata,
@@ -37,7 +37,9 @@ export function AgentTranscriptView({
       api
         .getTranscriptMetadata(projectId, agentName, day)
         .then((metadata) => {
-          setTranscriptMetadata(projectId, agentName, day, metadata);
+          if (metadata) {
+            setTranscriptMetadata(projectId, agentName, day, metadata);
+          }
         })
         .catch((error) => {
           console.error("Failed to load transcript metadata:", error);
@@ -53,6 +55,36 @@ export function AgentTranscriptView({
       .filter((file) => !loadedContent[file]);
   }, [transcriptMetadata, loadedContent]);
 
+  // Fetch missing content files imperatively (no Suspense)
+  const fetchingRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (missingContentFiles.length === 0) return;
+
+    // Filter out files we're already fetching
+    const toFetch = missingContentFiles.filter(
+      (f) => !fetchingRef.current.has(f),
+    );
+    if (toFetch.length === 0) return;
+
+    // Mark as in-flight
+    for (const f of toFetch) fetchingRef.current.add(f);
+
+    const api = getCapnWebStub();
+    api
+      .getTranscriptContent(projectId, agentName, day, toFetch)
+      .then((content) => {
+        if (content && Object.keys(content).length > 0) {
+          setTranscriptContent(projectId, agentName, day, content);
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to load transcript content:", error);
+      })
+      .finally(() => {
+        for (const f of toFetch) fetchingRef.current.delete(f);
+      });
+  }, [missingContentFiles, projectId, agentName, day]);
+
   if (!transcriptMetadata) {
     return (
       <div className="empty-state">
@@ -67,58 +99,55 @@ export function AgentTranscriptView({
 
   return (
     <AgentTranscriptContent
-      projectId={projectId}
-      agentName={agentName}
-      day={day}
       transcriptMetadata={transcriptMetadata}
       loadedContent={loadedContent}
-      missingContentFiles={missingContentFiles}
+      agentName={agentName}
+      day={day}
     />
   );
 }
 
 interface AgentTranscriptContentProps {
-  projectId: string;
-  agentName: string;
-  day: number;
   transcriptMetadata: any;
   loadedContent: Record<string, string>;
-  missingContentFiles: string[];
+  agentName: string;
+  day: number;
 }
 
 function AgentTranscriptContent({
-  projectId,
-  agentName,
-  day,
   transcriptMetadata,
   loadedContent,
-  missingContentFiles,
+  agentName,
+  day,
 }: AgentTranscriptContentProps) {
-  // Always call the hook - React requires consistent hook calls
-  // Pass empty array when no files to fetch
-  const fetchedContent = useCapnWeb(
-    "getTranscriptContent",
-    projectId,
-    agentName,
-    day,
-    missingContentFiles.length > 0 ? missingContentFiles : [],
-  );
+  const entriesEndRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const prevEntryCountRef = useRef(0);
 
-  // Cache fetched content in global state
+  // Auto-scroll to bottom when new entries appear, but only if already near bottom
+  const isNearBottom = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return true;
+    const threshold = 150;
+    return (
+      container.scrollHeight - container.scrollTop - container.clientHeight <
+      threshold
+    );
+  }, []);
+
   useEffect(() => {
-    if (fetchedContent && Object.keys(fetchedContent).length > 0) {
-      setTranscriptContent(projectId, agentName, day, fetchedContent);
+    const entryCount = transcriptMetadata.entries.length;
+    if (entryCount > prevEntryCountRef.current) {
+      // New entries arrived — scroll to bottom if user was already near bottom
+      if (isNearBottom()) {
+        entriesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      }
     }
-  }, [fetchedContent, projectId, agentName, day]);
-
-  // Merge loaded content with newly fetched content
-  const allContent: Record<string, string> = {
-    ...loadedContent,
-    ...(fetchedContent || {}),
-  };
+    prevEntryCountRef.current = entryCount;
+  }, [transcriptMetadata.entries.length, isNearBottom]);
 
   return (
-    <div className="agent-transcript">
+    <div className="agent-transcript" ref={containerRef}>
       <div className="transcript-header">
         <h2>
           {agentName} - Day {day}
@@ -140,13 +169,14 @@ function AgentTranscriptContent({
       <div className="transcript-entries">
         {transcriptMetadata.entries.map(
           (entry: TranscriptEntry, index: number) => (
-            <TranscriptEntry
+            <TranscriptEntryRow
               key={index}
               entry={entry}
-              content={allContent[entry.content_file]}
+              content={loadedContent[entry.content_file]}
             />
           ),
         )}
+        <div ref={entriesEndRef} />
       </div>
 
       {!transcriptMetadata.completed_at && (
@@ -158,12 +188,12 @@ function AgentTranscriptContent({
   );
 }
 
-interface TranscriptEntryProps {
+interface TranscriptEntryRowProps {
   entry: TranscriptEntry;
   content: string | undefined;
 }
 
-function TranscriptEntry({ entry, content }: TranscriptEntryProps) {
+function TranscriptEntryRow({ entry, content }: TranscriptEntryRowProps) {
   const timestamp = new Date(entry.timestamp).toLocaleTimeString();
 
   const getEntryClassName = () => {
@@ -235,7 +265,7 @@ function TranscriptEntry({ entry, content }: TranscriptEntryProps) {
         {content ? (
           <MarkdownContent content={content} />
         ) : (
-          <div className="loading">Loading content...</div>
+          <div className="loading-inline">Loading...</div>
         )}
       </div>
     </div>
@@ -307,14 +337,14 @@ function MarkdownContent({ content }: MarkdownContentProps) {
     // Lists
     else if (line.match(/^[\s]*[-*]\s+/)) {
       const indent = line.match(/^(\s*)/)?.[1].length || 0;
-      const content = line.replace(/^[\s]*[-*]\s+/, "");
+      const text = line.replace(/^[\s]*[-*]\s+/, "");
       elements.push(
         <div
           key={i}
           className="list-item"
           style={{ marginLeft: `${indent * 8}px` }}
         >
-          • {content}
+          • {text}
         </div>,
       );
     }
@@ -322,14 +352,14 @@ function MarkdownContent({ content }: MarkdownContentProps) {
     else if (line.match(/^[\s]*\d+\.\s+/)) {
       const indent = line.match(/^(\s*)/)?.[1].length || 0;
       const number = line.match(/^[\s]*(\d+)\./)?.[1];
-      const content = line.replace(/^[\s]*\d+\.\s+/, "");
+      const text = line.replace(/^[\s]*\d+\.\s+/, "");
       elements.push(
         <div
           key={i}
           className="list-item"
           style={{ marginLeft: `${indent * 8}px` }}
         >
-          {number}. {content}
+          {number}. {text}
         </div>,
       );
     }

@@ -1,9 +1,10 @@
 // ProjectView component - displays project overview with routed tabs using react-aria-components
 
-import React, { Suspense } from "react";
-import { useCapnWeb } from "../api-client";
+import React, { useEffect } from "react";
+import { getCapnWebStub } from "../api-client";
 import { useParams, useNavigate, useRoute } from "../routes";
 import type { ProjectState } from "../../../src/types";
+import { useSelector, setProjectState } from "../State";
 import { PendingMessages } from "./PendingMessages";
 import { AgentTranscriptView } from "./AgentTranscriptView";
 import { Tabs, TabList, Tab, TabPanel } from "react-aria-components";
@@ -20,11 +21,7 @@ export function ProjectView() {
     );
   }
 
-  return (
-    <Suspense fallback={<div className="loading">Loading project...</div>}>
-      <ProjectViewContent projectId={projectId} />
-    </Suspense>
-  );
+  return <ProjectViewContent projectId={projectId} />;
 }
 
 interface ProjectViewContentProps {
@@ -32,12 +29,22 @@ interface ProjectViewContentProps {
 }
 
 function ProjectViewContent({ projectId }: ProjectViewContentProps) {
-  const state = useCapnWeb("getProjectState", projectId);
+  // Read project state from global store (updated via server push)
+  const state = useSelector((s) => s.projectStates[projectId]);
 
   const params = useParams();
   const navigate = useNavigate();
   // Determine selected tab from route
   const route = useRoute();
+
+  // Fetch initial project state on mount (or when projectId changes)
+  useEffect(() => {
+    const api = getCapnWebStub();
+    api
+      .getProjectState(projectId)
+      .then((s) => setProjectState(projectId, s))
+      .catch((err: any) => console.error("Failed to load project state:", err));
+  }, [projectId]);
 
   if (!state) {
     return <div className="loading">Loading project...</div>;
@@ -114,15 +121,11 @@ function ProjectViewContent({ projectId }: ProjectViewContentProps) {
 
         {activeAgents.map((agent) => (
           <TabPanel key={agent.name} id={agent.name} className="tab-content">
-            <Suspense
-              fallback={<div className="loading">Loading agent log...</div>}
-            >
-              <AgentTranscriptView
-                projectId={projectId}
-                agentName={agent.name}
-                day={agent.day}
-              />
-            </Suspense>
+            <AgentTranscriptView
+              projectId={projectId}
+              agentName={agent.name}
+              day={agent.day}
+            />
           </TabPanel>
         ))}
       </Tabs>

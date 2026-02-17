@@ -9,16 +9,25 @@ export class StateManager {
   private statePath: string;
   private eventsPath: string;
   private state: ProjectState | null = null;
+  private onChange?: (state: ProjectState) => void;
 
   constructor(projectRoot: string) {
     this.statePath = path.join(projectRoot, "state.toml");
     this.eventsPath = path.join(projectRoot, "events.jsonl");
   }
 
+  /** Set a callback that fires after every state save (e.g. to push UI updates) */
+  setOnChange(callback: (state: ProjectState) => void): void {
+    this.onChange = callback;
+  }
+
   // Load state from disk
   async loadState(): Promise<ProjectState> {
     const content = await fs.readFile(this.statePath, "utf-8");
-    this.state = TOML.parse(content) as ProjectState;
+    const parsed = TOML.parse(content);
+    // TOML parser returns Date objects for datetime values; convert them to
+    // ISO strings so the state is plain JSON-serializable (needed for capnweb RPC).
+    this.state = this.normalizeDates(parsed) as ProjectState;
     // Normalize arrays that TOML omits when empty
     this.state.tasks = this.state.tasks || [];
     this.state.messages = this.state.messages || [];
@@ -33,6 +42,7 @@ export class StateManager {
     this.state = state;
     const tomlContent = this.serializeToml(state);
     await fs.writeFile(this.statePath, tomlContent, "utf-8");
+    this.onChange?.(state);
   }
 
   // Get current state (cached)
@@ -96,6 +106,24 @@ export class StateManager {
   }
 
   // Helper: serialize object to TOML format
+  /** Recursively convert Date objects to ISO strings */
+  private normalizeDates(obj: any): any {
+    if (obj instanceof Date) {
+      return obj.toISOString();
+    }
+    if (Array.isArray(obj)) {
+      return obj.map((item) => this.normalizeDates(item));
+    }
+    if (obj !== null && typeof obj === "object") {
+      const result: any = {};
+      for (const [key, value] of Object.entries(obj)) {
+        result[key] = this.normalizeDates(value);
+      }
+      return result;
+    }
+    return obj;
+  }
+
   private serializeToml(obj: any, indent = 0): string {
     const lines: string[] = [];
     const indentStr = "  ".repeat(indent);
