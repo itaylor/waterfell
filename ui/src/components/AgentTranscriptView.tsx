@@ -8,6 +8,7 @@ import {
   setTranscriptContent,
 } from "../State";
 import type { TranscriptEntry } from "../../../src/api-types";
+import { ToolCallCard } from "./ToolCallCard";
 
 interface AgentTranscriptViewProps {
   projectId: string;
@@ -107,6 +108,51 @@ export function AgentTranscriptView({
   );
 }
 
+// ─── Display item grouping ───────────────────────────────────────────────────
+
+/** A display item is either a standalone entry or a paired tool_call + tool_result */
+type DisplayItem =
+  | { kind: "entry"; entry: TranscriptEntry }
+  | {
+      kind: "tool_pair";
+      callEntry: TranscriptEntry;
+      resultEntry: TranscriptEntry | null;
+    };
+
+/**
+ * Group consecutive tool_call + tool_result pairs into single display items.
+ * All other entry types remain standalone.
+ */
+function groupEntries(entries: TranscriptEntry[]): DisplayItem[] {
+  const items: DisplayItem[] = [];
+  let i = 0;
+  while (i < entries.length) {
+    const entry = entries[i];
+    if (entry.type === "tool_call") {
+      // Look ahead for a matching tool_result
+      const next = entries[i + 1];
+      if (next && next.type === "tool_result") {
+        items.push({ kind: "tool_pair", callEntry: entry, resultEntry: next });
+        i += 2;
+      } else {
+        // tool_call without a result yet (still running)
+        items.push({ kind: "tool_pair", callEntry: entry, resultEntry: null });
+        i += 1;
+      }
+    } else if (entry.type === "tool_result") {
+      // Orphan tool_result (shouldn't normally happen) — show as standalone
+      items.push({ kind: "entry", entry });
+      i += 1;
+    } else {
+      items.push({ kind: "entry", entry });
+      i += 1;
+    }
+  }
+  return items;
+}
+
+// ─── Main transcript content ─────────────────────────────────────────────────
+
 interface AgentTranscriptContentProps {
   transcriptMetadata: any;
   loadedContent: Record<string, string>;
@@ -138,13 +184,17 @@ function AgentTranscriptContent({
   useEffect(() => {
     const entryCount = transcriptMetadata.entries.length;
     if (entryCount > prevEntryCountRef.current) {
-      // New entries arrived — scroll to bottom if user was already near bottom
       if (isNearBottom()) {
         entriesEndRef.current?.scrollIntoView({ behavior: "smooth" });
       }
     }
     prevEntryCountRef.current = entryCount;
   }, [transcriptMetadata.entries.length, isNearBottom]);
+
+  const displayItems = useMemo(
+    () => groupEntries(transcriptMetadata.entries),
+    [transcriptMetadata.entries],
+  );
 
   return (
     <div className="agent-transcript" ref={containerRef}>
@@ -167,15 +217,30 @@ function AgentTranscriptContent({
       </div>
 
       <div className="transcript-entries">
-        {transcriptMetadata.entries.map(
-          (entry: TranscriptEntry, index: number) => (
+        {displayItems.map((item, index) => {
+          if (item.kind === "tool_pair") {
+            return (
+              <ToolCallCard
+                key={index}
+                callEntry={item.callEntry}
+                resultEntry={item.resultEntry}
+                callContent={loadedContent[item.callEntry.content_file]}
+                resultContent={
+                  item.resultEntry
+                    ? loadedContent[item.resultEntry.content_file]
+                    : undefined
+                }
+              />
+            );
+          }
+          return (
             <TranscriptEntryRow
               key={index}
-              entry={entry}
-              content={loadedContent[entry.content_file]}
+              entry={item.entry}
+              content={loadedContent[item.entry.content_file]}
             />
-          ),
-        )}
+          );
+        })}
         <div ref={entriesEndRef} />
       </div>
 
@@ -187,6 +252,8 @@ function AgentTranscriptContent({
     </div>
   );
 }
+
+// ─── Standalone entry row (non-tool entries) ─────────────────────────────────
 
 interface TranscriptEntryRowProps {
   entry: TranscriptEntry;
@@ -204,8 +271,6 @@ function TranscriptEntryRow({ entry, content }: TranscriptEntryRowProps) {
         return "entry entry-assistant";
       case "assistant_thinking":
         return "entry entry-thinking";
-      case "tool_call":
-        return "entry entry-tool-call";
       case "tool_result":
         return "entry entry-tool-result";
       case "error":
@@ -223,8 +288,6 @@ function TranscriptEntryRow({ entry, content }: TranscriptEntryRowProps) {
         return "🤖";
       case "assistant_thinking":
         return "💭";
-      case "tool_call":
-        return "🔧";
       case "tool_result":
         return "📊";
       case "error":
@@ -242,8 +305,6 @@ function TranscriptEntryRow({ entry, content }: TranscriptEntryRowProps) {
         return "Assistant";
       case "assistant_thinking":
         return "Thinking";
-      case "tool_call":
-        return entry.tool_name ? `Tool: ${entry.tool_name}` : "Tool Call";
       case "tool_result":
         return entry.tool_name ? `Result: ${entry.tool_name}` : "Tool Result";
       case "error":
@@ -265,19 +326,20 @@ function TranscriptEntryRow({ entry, content }: TranscriptEntryRowProps) {
         {content ? (
           <MarkdownContent content={content} />
         ) : (
-          <div className="loading-inline">Loading...</div>
+          <div className="loading-inline">Loading…</div>
         )}
       </div>
     </div>
   );
 }
 
+// ─── Markdown renderer ───────────────────────────────────────────────────────
+
 interface MarkdownContentProps {
   content: string;
 }
 
 function MarkdownContent({ content }: MarkdownContentProps) {
-  // Very basic markdown parsing
   const lines = content.split("\n");
   const elements: React.ReactNode[] = [];
   let currentPre: string[] = [];

@@ -536,6 +536,352 @@ button:disabled {
     font-weight: 600;
 }
 
+/* ─── Tool Call Card ──────────────────────────────────────────────────────── */
+
+.tool-call-summary {
+    color: var(--text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    flex: 1;
+}
+
+.tool-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tool-pending {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.entry-tool-error .entry-header {
+    background: var(--entry-error);
+}
+
+.tool-error-result {
+    color: var(--error);
+    padding: 8px 12px;
+    background: rgba(239, 68, 68, 0.1);
+    border-radius: 4px;
+    font-size: 13px;
+}
+
+/* Collapsible raw params */
+
+.tool-params-details {
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+    padding-top: 4px;
+}
+
+.tool-params-summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 12px;
+    padding: 4px 0;
+    user-select: none;
+}
+
+.tool-params-summary:hover {
+    color: var(--text-secondary);
+}
+
+.tool-params-json {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    margin: 4px 0 0 0;
+    font-size: 12px;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.tool-params-json code {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+/* ─── Tool result renderers ───────────────────────────────────────────────── */
+
+.tool-result-file-path {
+    font-family: monospace;
+    font-size: 13px;
+    color: var(--accent);
+    padding: 4px 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.tool-result-meta {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-family: sans-serif;
+}
+
+.tool-result-badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-family: sans-serif;
+    font-weight: 600;
+}
+
+.tool-result-badge-created {
+    background: rgba(34, 197, 94, 0.15);
+    color: var(--success);
+}
+
+.tool-result-code {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    margin: 0;
+    font-size: 12px;
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.tool-result-code code {
+    color: var(--text-primary);
+    font-size: 12px;
+    white-space: pre;
+}
+
+.tool-result-default {
+    max-height: 200px;
+}
+
+.tool-result-diff code {
+    color: var(--text-secondary);
+}
+
+.tool-result-command {
+    border-left: 3px solid var(--accent);
+}
+
+.tool-result-command code {
+    color: var(--accent);
+}
+
+/* Search text */
+
+.tool-result-search-header {
+    font-size: 13px;
+    color: var(--text-secondary);
+    padding: 4px 0;
+}
+
+.tool-result-search-header code {
+    background: var(--bg-primary);
+    color: var(--accent);
+    padding: 1px 4px;
+    border-radius: 3px;
+}
+
+/* Search text matches */
+
+.search-text-matches {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 0;
+    max-height: 400px;
+    overflow-y: auto;
+    font-size: 12px;
+}
+
+.search-text-match {
+    padding: 2px 12px;
+}
+
+.search-text-match:hover {
+    background: var(--bg-hover);
+}
+
+.search-text-location {
+    font-family: monospace;
+    color: var(--accent);
+    font-size: 12px;
+}
+
+.search-text-linecol {
+    color: var(--text-muted);
+}
+
+.search-text-line {
+    margin: 0;
+    padding: 0 0 0 16px;
+    background: transparent;
+    border: none;
+    font-size: 12px;
+    white-space: pre;
+    overflow-x: auto;
+}
+
+.search-text-line code {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+/* Search web */
+
+.tool-result-search-web {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.search-web-item {
+    padding: 8px 12px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+
+.search-web-title {
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--text-primary);
+}
+
+.search-web-url {
+    font-size: 11px;
+    color: var(--accent);
+    word-break: break-all;
+}
+
+.search-web-snippet {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-top: 4px;
+    line-height: 1.4;
+}
+
+/* Task complete */
+
+.tool-result-task-complete {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.task-complete-summary {
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+/* Assign task */
+
+.tool-result-assign-task {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.assign-task-row {
+    font-size: 14px;
+    color: var(--text-primary);
+}
+
+.assign-task-brief {
+    padding: 8px 12px;
+    background: var(--bg-primary);
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    white-space: pre-wrap;
+}
+
+/* Ask / Tell messages */
+
+.tool-result-message {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.message-direction {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.message-body {
+    font-size: 14px;
+    color: var(--text-primary);
+    line-height: 1.5;
+}
+
+.tool-result-simple {
+    font-size: 14px;
+    color: var(--text-primary);
+    line-height: 1.5;
+}
+
+/* Directory tree */
+
+.dir-tree {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 0;
+    max-height: 350px;
+    overflow-y: auto;
+    font-size: 12px;
+}
+
+.dir-tree-entry {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 12px;
+    line-height: 1.6;
+}
+
+.dir-tree-entry:hover {
+    background: var(--bg-hover);
+}
+
+.dir-tree-icon {
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+.dir-tree-name {
+    color: var(--text-primary);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dir-tree-entry-dir .dir-tree-name {
+    color: var(--accent);
+    font-weight: 500;
+}
+
+.dir-tree-size {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
 .transcript-in-progress {
     margin-top: 24px;
     padding: 16px;
