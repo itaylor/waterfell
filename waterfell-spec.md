@@ -83,7 +83,7 @@ Think of it as a **state machine + prompt assembler + phase coordinator**.
 
 ---
 
-#### 5) **@waterfell/agentic-team (Library)**
+#### 5) **@itaylor/agentic-team (Library)**
 
 A reusable library for coordinating a team of AI agents working toward a shared goal. During each phase's team execution stage:
 
@@ -97,7 +97,7 @@ Waterfell uses agentic-team as a generic coordination engine — all Waterfell-s
 
 ---
 
-#### 6) **@waterfell/agentic-loop (Library)**
+#### 6) **@itaylor/agentic-loop (Library)**
 
 A reusable library for running single-agent multi-turn LLM conversations with tool calling. Used by:
 
@@ -626,7 +626,7 @@ deny = ["tool_id"]        # optional
 
 ### A.2.2 Coordination tools
 
-Coordination tools are provided by the `@waterfell/agentic-team` library automatically during team execution. During the hiring session, only `hire_team_member` is provided by Waterfell.
+Coordination tools are provided by the `@itaylor/agentic-team` library automatically during team execution. During the hiring session, only `hire_team_member` is provided by Waterfell.
 
 **Hiring session tools** (provided by Waterfell's phase-executor):
 
@@ -1043,8 +1043,8 @@ The orchestrator appends to this file; no other component writes to it.
 
 ### A.8.2 Agent Execution
 
-* **Coordination:** `@waterfell/agentic-team` — manages team of agents working toward a phase goal
-* **Agent loop:** `@waterfell/agentic-loop` — single-agent multi-turn LLM conversations with tool calling
+* **Coordination:** `@itaylor/agentic-team` — manages team of agents working toward a phase goal
+* **Agent loop:** `@itaylor/agentic-loop` — single-agent multi-turn LLM conversations with tool calling
 * **LLM providers:** OpenAI, Anthropic, Ollama (via Vercel AI SDK)
 * **Domain tools:** MCP (agent-mcp for file ops, Tavily for web search)
 * **Context model:** system prompts assembled by orchestrator with memories, charters, contracts

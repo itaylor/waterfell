@@ -45,9 +45,7 @@ export async function createMCPTools(
     config.agentMcpPath ||
     path.resolve(__dirname, "../../agent-mcp/mcp-server/dist/index.js");
   const dockerImage =
-    config.dockerImage ||
-    process.env.AGENT_MCP_DOCKER_IMAGE ||
-    "node:24";
+    config.dockerImage || process.env.AGENT_MCP_DOCKER_IMAGE || "node:24";
   const tavilyApiKey = config.tavilyApiKey || process.env.TAVILY_API_KEY;
 
   const clients: MCPClient[] = [];
@@ -80,9 +78,11 @@ export async function createMCPTools(
     }
 
     // Collect tools
-    const localMcpTools = mcpClient ? await mcpClient.tools() : {};
+    const localMcpTools: Record<string, Tool> = mcpClient
+      ? ((await mcpClient.tools()) as Record<string, Tool>)
+      : {};
     const tavilyMcpTools = tavilyMcpClient
-      ? await tavilyMcpClient.tools()
+      ? ((await tavilyMcpClient.tools()) as Record<string, Tool>)
       : {};
 
     const tools: Record<string, Tool> = { ...localMcpTools };

@@ -21,7 +21,7 @@ import {
   type PhaseResult,
   type BigBossQuestion,
 } from "./phase-executor.js";
-import type { AgentTeam } from "@waterfell/agentic-team";
+import type { AgentTeam } from "@itaylor/agentic-team";
 import {
   CreateProjectRequest,
   ProjectState,

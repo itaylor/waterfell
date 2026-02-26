@@ -1,6 +1,6 @@
 // Model config utility - builds LLM configuration from environment variables
 
-import type { ModelConfig } from "@waterfell/agentic-loop";
+import type { ModelConfig } from "@itaylor/agentic-loop";
 import { config as loadEnv } from "dotenv";
 
 /**

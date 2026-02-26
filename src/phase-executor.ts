@@ -7,16 +7,16 @@
 // 4. Handles BigBoss blocked agents
 // 5. Auto-transitions to the next phase on goal completion
 
-import { runAgentSession } from "@waterfell/agentic-loop";
-import type { ModelConfig } from "@waterfell/agentic-loop";
-import { createAgentTeam } from "@waterfell/agentic-team";
+import { runAgentSession } from "@itaylor/agentic-loop";
+import type { ModelConfig } from "@itaylor/agentic-loop";
+import { createAgentTeam } from "@itaylor/agentic-team";
 import type {
   AgentTeam,
   AgentTeamState,
   Task as TeamTask,
   TeamMessage,
   TeamMember,
-} from "@waterfell/agentic-team";
+} from "@itaylor/agentic-team";
 import type { Tool } from "ai";
 import { z } from "zod";
 

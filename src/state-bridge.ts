@@ -9,7 +9,7 @@ import type {
   Task as TeamTask,
   TeamMessage,
   Message,
-} from "@waterfell/agentic-team";
+} from "@itaylor/agentic-team";
 
 import type {
   ProjectState,
@@ -376,9 +376,7 @@ function waterfallMessageStatusToTeamStatus(
   }
 }
 
-function agentStatusToTeamStatus(
-  agent: AgentRecord,
-): AgentState["status"] {
+function agentStatusToTeamStatus(agent: AgentRecord): AgentState["status"] {
   if (agent.waiting_for_message_id) {
     return "blocked";
   }

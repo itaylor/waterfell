@@ -105,8 +105,8 @@ node dist/index.js status <project-id>
 - **Phase Executor** (`phase-executor.ts`) — Runs hiring sessions (agentic-loop) and team execution (agentic-team) for each phase. Handles phase transitions automatically.
 - **State Bridge** (`state-bridge.ts`) — Bidirectional conversion between agentic-team's `AgentTeamState` and Waterfell's TOML/Markdown state format, with perfect round-trip fidelity.
 - **MCP Tools Factory** (`mcp-tools.ts`) — Creates shared MCP clients (file ops via agent-mcp, web search via Tavily) once per phase, shared across all agents.
-- **@waterfell/agentic-team** — Reusable library for coordinating agent teams. Manager assigns tasks, team members execute, with built-in ask/tell messaging and suspension/resumption.
-- **@waterfell/agentic-loop** — Reusable library for single-agent multi-turn LLM conversations with tool calling.
+- **@itaylor/agentic-team** — Reusable library for coordinating agent teams. Manager assigns tasks, team members execute, with built-in ask/tell messaging and suspension/resumption.
+- **@itaylor/agentic-loop** — Reusable library for single-agent multi-turn LLM conversations with tool calling.
 - **State Manager** (`state-manager.ts`) — Reads/writes `state.toml` and `events.jsonl`.
 - **Agent Context Assembler** (`agent-context.ts`) — Builds system prompts for agent sessions, including role charters, memories, phase contracts, and workspace context.
 - **Project Creator** (`project-creator.ts`) — Implements the bootstrap sequence (project state, repo branches, Manager agent).

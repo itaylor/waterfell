@@ -1,4 +1,4 @@
-// Agent session wrapper - integrates @waterfell/agentic-loop with Waterfell
+// Agent session wrapper - integrates @itaylor/agentic-loop with Waterfell
 
 import {
   runAgentSession,
@@ -8,7 +8,7 @@ import {
   ErrorInfo,
   SessionCompleteInfo,
   Message,
-} from "@waterfell/agentic-loop";
+} from "@itaylor/agentic-loop";
 import { createMCPClient, MCPClient } from "@ai-sdk/mcp";
 import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import { TranscriptManager, TranscriptMetadata } from "./transcript-manager.js";

@@ -25,7 +25,7 @@ import type {
   Task as TeamTask,
   TeamMessage,
   AgentTeamState,
-} from "@waterfell/agentic-team";
+} from "@itaylor/agentic-team";
 
 // ─── Test fixtures ───────────────────────────────────────────────────────────
 

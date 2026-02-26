@@ -11,3 +11,27 @@ url = "https://github.com/itaylor/immersed"
 default_branch = "main"
 local_path = "repos/immersed"
 tags = [ ]
+
+[[repo]]
+id = "realworld-rust-axum-sqlx-seaquery"
+display_name = "realworld-backend-rust"
+url = "https://github.com/itaylor/realworld-rust-axum-sqlx-seaquery"
+default_branch = "main"
+local_path = "repos/backend"
+tags = [ ]
+
+[[repo]]
+id = "realworld-remix"
+display_name = "realworld-frontend-react"
+url = "https://github.com/itaylor/realworld-remix"
+default_branch = "main"
+local_path = "repos/frontend"
+tags = [ ]
+
+[[repo]]
+id = "realworld-spec"
+display_name = "realworld-spec"
+url = "https://github.com/itaylor/realworld"
+default_branch = "main"
+local_path = "repos/realworld-spec"
+tags = [ ]
