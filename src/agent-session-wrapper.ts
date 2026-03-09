@@ -2,13 +2,16 @@
 
 import {
   runAgentSession,
-  ModelConfig,
-  ToolCallInfo,
-  ToolResultInfo,
-  ErrorInfo,
-  SessionCompleteInfo,
-  Message,
+  type ModelConfig,
+  type ToolCallInfo,
+  type ToolResultInfo,
+  type ErrorInfo,
+  type SessionCompleteInfo,
+  type Message,
 } from "@itaylor/agentic-loop";
+import { createOpenAI } from "@ai-sdk/openai";
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createOllama } from "ai-sdk-ollama";
 import { createMCPClient, MCPClient } from "@ai-sdk/mcp";
 import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import { TranscriptManager, TranscriptMetadata } from "./transcript-manager.js";
@@ -52,35 +55,35 @@ export async function runWaterfellAgentSession(
     | "ollama"
     | "openai"
     | "anthropic";
+  const modelName = process.env.AI_MODEL || getDefaultModel(provider);
+  const apiKey = process.env.AI_API_KEY;
+  const baseURL = process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434";
 
-  const modelConfig: ModelConfig = {
-    provider,
-    model: process.env.AI_MODEL || getDefaultModel(provider),
-    apiKey: process.env.AI_API_KEY,
-    baseURL: process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434",
-  };
+  let modelConfig: ModelConfig;
 
-  // Validate configuration
-  if (provider === "openai" && !modelConfig.apiKey) {
-    throw new Error(
-      "AI_API_KEY is required for OpenAI provider. Please set it in your .env file.",
-    );
-  }
-  if (provider === "anthropic" && !modelConfig.apiKey) {
-    throw new Error(
-      "AI_API_KEY is required for Anthropic provider. Please set it in your .env file.",
-    );
+  if (provider === "openai") {
+    if (!apiKey) {
+      throw new Error(
+        "AI_API_KEY is required for OpenAI provider. Please set it in your .env file.",
+      );
+    }
+    modelConfig = { languageModel: createOpenAI({ apiKey })(modelName) };
+  } else if (provider === "anthropic") {
+    if (!apiKey) {
+      throw new Error(
+        "AI_API_KEY is required for Anthropic provider. Please set it in your .env file.",
+      );
+    }
+    modelConfig = { languageModel: createAnthropic({ apiKey })(modelName) };
+  } else {
+    modelConfig = {
+      languageModel: createOllama({ baseURL: `${baseURL}/api` })(modelName),
+    };
   }
 
-  console.log(`Agent session configured:`);
-  console.log(`  Provider: ${modelConfig.provider}`);
-  console.log(`  Model: ${modelConfig.model}`);
-  if (modelConfig.apiKey) {
-    console.log(`  API Key: ${modelConfig.apiKey.substring(0, 8)}...`);
-  }
-  if (modelConfig.baseURL) {
-    console.log(`  Base URL: ${modelConfig.baseURL}`);
-  }
+  console.log(
+    `Agent session configured: provider=${provider} model=${modelName}`,
+  );
 
   // Initialize MCP clients
   let mcpClient: MCPClient | null = null;
@@ -303,7 +306,7 @@ function getDefaultModel(provider: "ollama" | "openai" | "anthropic"): string {
     case "openai":
       return "gpt-4o";
     case "anthropic":
-      return "claude-3-5-sonnet-20241022";
+      return "claude-sonnet-4-20250514";
     case "ollama":
       return "gpt-oss:20b-128k";
   }
