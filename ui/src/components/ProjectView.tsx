@@ -1,10 +1,16 @@
 // ProjectView component - displays project overview with routed tabs using react-aria-components
 
 import React, { useEffect } from "react";
+import { Button } from "react-aria-components";
 import { getCapnWebStub } from "../api-client";
 import { useParams, useNavigate, useRoute } from "../routes";
 import type { ProjectState } from "../../../src/types";
-import { useSelector, setProjectState, clearExecutionError } from "../State";
+import {
+  useSelector,
+  setProjectState,
+  clearExecutionError,
+  setProjectRunning,
+} from "../State";
 import { PendingMessages } from "./PendingMessages";
 import { AgentTranscriptView } from "./AgentTranscriptView";
 import { Tabs, TabList, Tab, TabPanel } from "react-aria-components";
@@ -133,6 +139,109 @@ function ProjectViewContent({ projectId }: ProjectViewContentProps) {
   );
 }
 
+// ─── Phase execution controls ────────────────────────────────────────────────
+
+interface PhaseControlsProps {
+  projectId: string;
+  state: ProjectState;
+}
+
+function PhaseControls({ projectId, state }: PhaseControlsProps) {
+  const isRunning = useSelector((s) => !!s.runningProjects[projectId]);
+
+  // A phase is "blocked" when the manager is waiting for a BigBoss reply
+  const isBlocked =
+    state.messages?.some((m) => m.to === "BigBoss" && m.status === "pending") ??
+    false;
+
+  // Any agent currently active (not waiting) means execution is in progress
+  const hasActiveExecution = state.agents.some(
+    (a) => a.status === "active" && !a.waiting_for_message_id,
+  );
+
+  // All phases complete
+  const allPhasesComplete = state.phase_contracts.every(
+    (pc) => pc.status === "complete" || pc.status === "skipped",
+  );
+
+  const currentPhaseContract = state.phase_contracts.find(
+    (pc) => pc.phase === state.current_phase,
+  );
+  const currentPhaseActive = currentPhaseContract?.status === "active";
+
+  const handleRunPhase = async () => {
+    setProjectRunning(projectId);
+    try {
+      await getCapnWebStub().runPhase(projectId);
+    } catch (err: any) {
+      console.error("runPhase failed:", err);
+      // Error will be surfaced via onExecutionError push; clear running state
+      // optimistically so the button isn't stuck (the push will also clear it)
+    }
+  };
+
+  const handleRunProject = async () => {
+    setProjectRunning(projectId);
+    try {
+      await getCapnWebStub().runProject(projectId);
+    } catch (err: any) {
+      console.error("runProject failed:", err);
+    }
+  };
+
+  if (allPhasesComplete) {
+    return (
+      <div className="phase-controls phase-controls--complete">
+        <span className="phase-controls-icon">✓</span>
+        <span>All phases complete</span>
+      </div>
+    );
+  }
+
+  const busy = isRunning || hasActiveExecution;
+
+  return (
+    <div className="phase-controls">
+      <div className="phase-controls-status">
+        {busy && (
+          <span className="phase-running-indicator">
+            <span className="pulse-indicator">●</span> Running…
+          </span>
+        )}
+        {isBlocked && !busy && (
+          <span className="phase-blocked-indicator">
+            ⏸ Waiting for your reply
+          </span>
+        )}
+        {!busy && !isBlocked && (
+          <span className="phase-idle-indicator">
+            Phase: <strong>{state.current_phase}</strong>
+            {currentPhaseActive ? " (in progress)" : " (not started)"}
+          </span>
+        )}
+      </div>
+      <div className="phase-controls-buttons">
+        <Button
+          className="primary-button"
+          onPress={handleRunPhase}
+          isDisabled={busy || isBlocked}
+        >
+          Run Phase
+        </Button>
+        <Button
+          className="secondary-button"
+          onPress={handleRunProject}
+          isDisabled={busy || isBlocked}
+        >
+          Run All Phases
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Overview tab ─────────────────────────────────────────────────────────────
+
 interface OverviewTabProps {
   projectId: string;
   state: ProjectState;
@@ -143,6 +252,8 @@ function OverviewTab({ projectId, state }: OverviewTabProps) {
 
   return (
     <div>
+      <PhaseControls projectId={projectId} state={state} />
+
       {executionError && (
         <div className="execution-error-banner">
           <span className="execution-error-icon">⚠</span>

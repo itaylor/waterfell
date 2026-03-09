@@ -25,6 +25,9 @@ export type AppState = {
   // Execution errors indexed by projectId (pushed from server on background phase failure)
   executionErrors: Record<string, string>;
 
+  // Projects with a phase/project run currently in flight (client-side optimistic tracking)
+  runningProjects: Record<string, boolean>;
+
   // Transcript metadata indexed by: projectId -> agentName -> day -> metadata
   transcripts: Record<
     string,
@@ -45,6 +48,7 @@ const initialState: AppState = {
   projectIds: [],
   projectStates: {},
   executionErrors: {},
+  runningProjects: {},
   transcripts: {},
   transcriptContent: {},
 };
@@ -99,6 +103,19 @@ export const addProjectId = (projectId: string) => {
 export const setProjectState = (projectId: string, state: ProjectState) => {
   update((s) => {
     s.projectStates[projectId] = state;
+  });
+};
+
+// Running state (optimistic client-side tracking — set on button click, cleared on state push)
+export const setProjectRunning = (projectId: string) => {
+  update((s) => {
+    s.runningProjects[projectId] = true;
+  });
+};
+
+export const clearProjectRunning = (projectId: string) => {
+  update((s) => {
+    delete s.runningProjects[projectId];
   });
 };
 

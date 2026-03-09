@@ -1,6 +1,5 @@
 // SettingsView component - application settings
 
-import React from "react";
 import { useNavigate } from "../routes";
 
 export function SettingsView() {

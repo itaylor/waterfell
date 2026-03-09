@@ -27,6 +27,7 @@ export interface BigBossAPI {
 
   // Phase execution
   runPhase(projectId: string): Promise<AgentRunResult>;
+  runProject(projectId: string): Promise<AgentRunResult>;
   getAgentDayLog(
     projectId: string,
     agentName: string,

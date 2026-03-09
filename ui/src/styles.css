@@ -1293,6 +1293,65 @@ button:disabled {
     background: rgba(239, 68, 68, 0.1);
 }
 
+/* Phase Controls */
+
+.phase-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 20px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 20px;
+}
+
+.phase-controls--complete {
+    color: var(--success);
+    border-color: var(--success);
+    background: rgba(74, 222, 128, 0.05);
+    justify-content: flex-start;
+    gap: 10px;
+}
+
+.phase-controls-icon {
+    font-size: 16px;
+}
+
+.phase-controls-status {
+    flex: 1;
+    font-size: 13px;
+}
+
+.phase-controls-buttons {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.phase-running-indicator {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent);
+    font-size: 13px;
+}
+
+.phase-blocked-indicator {
+    color: var(--warning);
+    font-size: 13px;
+}
+
+.phase-idle-indicator {
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+.phase-idle-indicator strong {
+    color: var(--text-primary);
+}
+
 /* Pending Messages */
 
 .execution-error-banner {

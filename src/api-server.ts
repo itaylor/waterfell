@@ -458,6 +458,31 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
     })();
   }
 
+  async runProject(projectId: string): Promise<AgentRunResult> {
+    return logError(async () => {
+      await this.orchestrator.loadProject(projectId);
+
+      // Run all phases asynchronously
+      const onError = this.getExecutionErrorCallback();
+      this.orchestrator
+        .runFullProject()
+        .then((result) => {
+          console.log(
+            `Project run complete=${result.complete}, blocked=${result.blockedAgents.length}`,
+          );
+        })
+        .catch((err: any) => {
+          console.error(`Project execution failed:`, err);
+          onError(projectId, err?.message || String(err)).catch(() => {});
+        });
+
+      return {
+        success: true,
+        output: `Project execution initiated`,
+      };
+    })();
+  }
+
   async getAgentDayLog(
     projectId: string,
     agentName: string,

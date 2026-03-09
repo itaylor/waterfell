@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import { getCapnWebStub } from "../api-client";
 import type {
   WorkspaceConfigData,
-  RepoInfo,
   AddRepoRequest,
 } from "../../../src/api-types";
 import { Button } from "react-aria-components";

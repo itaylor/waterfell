@@ -12,6 +12,7 @@ import {
   setProjectState,
   setProjectIds,
   setExecutionError,
+  clearProjectRunning,
 } from "./State";
 import type { ProjectState } from "../../src/types";
 
@@ -66,11 +67,14 @@ const uiNotifications: BigBossUINotifications = {
   ): Promise<void> {
     console.log(`Project state update: ${projectId}`);
     setProjectState(projectId, state);
+    // A state push means execution has progressed — clear the running spinner
+    clearProjectRunning(projectId);
   },
 
   async onExecutionError(projectId: string, error: string): Promise<void> {
     console.error(`Execution error for ${projectId}:`, error);
     setExecutionError(projectId, error);
+    clearProjectRunning(projectId);
   },
 };
 
