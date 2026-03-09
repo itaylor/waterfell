@@ -10,6 +10,8 @@ import {
   setConnectionStatus,
   setTranscriptMetadata,
   setProjectState,
+  setProjectIds,
+  setExecutionError,
 } from "./State";
 import type { ProjectState } from "../../src/types";
 
@@ -21,6 +23,30 @@ const wsHost = isDev ? "localhost:3001" : window.location.host;
 const wsUrl = `${wsProtocol}//${wsHost}/api/ws`;
 
 console.log("Connecting to WebSocket:", wsUrl);
+
+// Bootstrap all project states from the server.
+// Called on connect (and reconnect) so the sidebar is always current.
+async function bootstrapProjects(api: BigBossAPI): Promise<void> {
+  try {
+    const items = await api.listProjects();
+    const ids = items.map((p) => p.project_id);
+    setProjectIds(ids);
+
+    // Fetch full state for each project so sidebar data is complete
+    await Promise.allSettled(
+      ids.map(async (id) => {
+        try {
+          const state = await api.getProjectState(id);
+          setProjectState(id, state);
+        } catch (err) {
+          console.error(`Failed to load project state for ${id}:`, err);
+        }
+      }),
+    );
+  } catch (err) {
+    console.error("Failed to bootstrap project list:", err);
+  }
+}
 
 // Implement UI notifications interface for server->client calls
 const uiNotifications: BigBossUINotifications = {
@@ -40,6 +66,11 @@ const uiNotifications: BigBossUINotifications = {
   ): Promise<void> {
     console.log(`Project state update: ${projectId}`);
     setProjectState(projectId, state);
+  },
+
+  async onExecutionError(projectId: string, error: string): Promise<void> {
+    console.error(`Execution error for ${projectId}:`, error);
+    setExecutionError(projectId, error);
   },
 };
 
@@ -61,6 +92,8 @@ export const {
   onConnected: () => {
     console.log("Connected to Waterfell server");
     setConnectionStatus("connected");
+    // Bootstrap project list every time we (re)connect
+    bootstrapProjects(getCapnWebStub());
   },
   onDisconnected: (reason?: string) => {
     console.warn("Disconnected from server:", reason);

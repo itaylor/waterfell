@@ -1,61 +1,83 @@
 // PendingMessages component - displays pending asks for Big Boss
+// Uses useEffect + local state so it re-fetches automatically whenever the
+// project state push updates the pending message count.
 
-import { Suspense, useState } from "react";
-import { useCapnWeb, getCapnWebStub } from "../api-client";
-import { triggerRefresh } from "../State";
+import { useState, useEffect } from "react";
+import { getCapnWebStub } from "../api-client";
+import { useSelector } from "../State";
 import type { PendingMessage } from "../../../src/api-types";
 
 interface PendingMessagesProps {
   projectId: string;
 }
 
-function PendingMessagesContent({ projectId }: PendingMessagesProps) {
-  const api = getCapnWebStub();
-  const messages = useCapnWeb("getPendingMessages", projectId);
-
+export function PendingMessages({ projectId }: PendingMessagesProps) {
+  const [messages, setMessages] = useState<PendingMessage[]>([]);
   const [expandedMessage, setExpandedMessage] = useState<string | null>(null);
   const [replyText, setReplyText] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<Record<string, boolean>>({});
 
-  if (!messages || messages.length === 0) {
+  // Use the pending message count from pushed project state as the refetch trigger.
+  // When the server pushes a state update after a reply, this count changes and
+  // the effect re-runs to fetch the fresh list.
+  const pendingCount = useSelector(
+    (s) =>
+      s.projectStates[projectId]?.messages?.filter(
+        (m) => m.to === "BigBoss" && m.status === "pending",
+      ).length ?? 0,
+  );
+
+  useEffect(() => {
+    const api = getCapnWebStub();
+    api
+      .getPendingMessages(projectId)
+      .then(setMessages)
+      .catch((err: any) =>
+        console.error("Failed to load pending messages:", err),
+      );
+  }, [projectId, pendingCount]);
+
+  // Collapse expanded message if it disappears from the list after a reply
+  useEffect(() => {
+    if (expandedMessage && !messages.find((m) => m.id === expandedMessage)) {
+      setExpandedMessage(null);
+    }
+  }, [messages, expandedMessage]);
+
+  if (messages.length === 0) {
     return null;
   }
 
-  const handleViewMessage = async (messageId: string) => {
-    if (expandedMessage === messageId) {
-      setExpandedMessage(null);
-    } else {
-      setExpandedMessage(messageId);
-    }
+  const handleToggleExpand = (messageId: string) => {
+    setExpandedMessage((prev) => (prev === messageId ? null : messageId));
   };
 
   const handleReply = async (messageId: string) => {
     const reply = replyText[messageId];
-    if (!reply || !reply.trim()) {
+    if (!reply?.trim()) {
       alert("Please enter a reply");
       return;
     }
 
-    setLoading({ ...loading, [messageId]: true });
-
+    setLoading((prev) => ({ ...prev, [messageId]: true }));
     try {
+      const api = getCapnWebStub();
       await api.replyToMessage(projectId, messageId, reply);
-      // Clear the reply text and collapse
-      setReplyText({ ...replyText, [messageId]: "" });
+      setReplyText((prev) => ({ ...prev, [messageId]: "" }));
       setExpandedMessage(null);
-      // Trigger data refresh
-      triggerRefresh();
-    } catch (error: any) {
-      alert(`Error sending reply: ${error.message}`);
+      // The pending count will drop when the server pushes the updated
+      // project state, which will trigger a re-fetch above.
+    } catch (err: any) {
+      alert(`Error sending reply: ${err.message}`);
     } finally {
-      setLoading({ ...loading, [messageId]: false });
+      setLoading((prev) => ({ ...prev, [messageId]: false }));
     }
   };
 
   return (
     <div className="pending-messages">
       <h3>⚠ Pending Questions ({messages.length})</h3>
-      {messages.map((message: PendingMessage) => (
+      {messages.map((message) => (
         <div key={message.id} className="message-card">
           <div className="message-header">
             <span className="message-from">From: {message.from}</span>
@@ -65,7 +87,7 @@ function PendingMessagesContent({ projectId }: PendingMessagesProps) {
           </div>
           <div className="message-preview">{message.preview}</div>
           <div className="message-actions">
-            <button onClick={() => handleViewMessage(message.id)}>
+            <button onClick={() => handleToggleExpand(message.id)}>
               {expandedMessage === message.id
                 ? "▼ Hide"
                 : "▶ View Full Message"}
@@ -76,12 +98,12 @@ function PendingMessagesContent({ projectId }: PendingMessagesProps) {
             <MessageDetail
               projectId={projectId}
               messageId={message.id}
-              replyText={replyText[message.id] || ""}
+              replyText={replyText[message.id] ?? ""}
               onReplyChange={(text) =>
-                setReplyText({ ...replyText, [message.id]: text })
+                setReplyText((prev) => ({ ...prev, [message.id]: text }))
               }
               onSend={() => handleReply(message.id)}
-              loading={loading[message.id]}
+              loading={loading[message.id] ?? false}
             />
           )}
         </div>
@@ -96,7 +118,7 @@ interface MessageDetailProps {
   replyText: string;
   onReplyChange: (text: string) => void;
   onSend: () => void;
-  loading?: boolean;
+  loading: boolean;
 }
 
 function MessageDetail({
@@ -107,9 +129,19 @@ function MessageDetail({
   onSend,
   loading,
 }: MessageDetailProps) {
-  const content = useCapnWeb("getMessageContent", projectId, messageId);
+  const [content, setContent] = useState<string | null>(null);
 
-  if (!content) {
+  useEffect(() => {
+    const api = getCapnWebStub();
+    api
+      .getMessageContent(projectId, messageId)
+      .then(setContent)
+      .catch((err: any) =>
+        console.error("Failed to load message content:", err),
+      );
+  }, [projectId, messageId]);
+
+  if (content === null) {
     return <div className="loading">Loading message...</div>;
   }
 
@@ -140,13 +172,5 @@ function MessageDetail({
         </div>
       </div>
     </div>
-  );
-}
-
-export function PendingMessages({ projectId }: PendingMessagesProps) {
-  return (
-    <Suspense fallback={<div className="loading">Loading messages...</div>}>
-      <PendingMessagesContent projectId={projectId} />
-    </Suspense>
   );
 }

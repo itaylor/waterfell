@@ -63,6 +63,9 @@ export interface BigBossUINotifications {
 
   // Called when project state changes
   onProjectStateUpdate(projectId: string, state: ProjectState): Promise<void>;
+
+  // Called when background phase execution fails
+  onExecutionError(projectId: string, error: string): Promise<void>;
 }
 
 // UI -> Server request/response types

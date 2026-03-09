@@ -179,16 +179,14 @@ export class WaterfellServer {
       // Create bidirectional RPC session
       // The session returns a stub we can use to call methods on the UI
       const uiStub = newWebSocketRpcSession(ws as any, this.apiServer!);
+      const uiClient = uiStub as unknown as BigBossUINotifications;
 
-      // Set the UI notifications stub so the server can push updates
-      this.apiServer!.setUINotifications(
-        uiStub as unknown as BigBossUINotifications,
-      );
+      // Register this client so it receives push notifications
+      this.apiServer!.addUIClient(uiClient);
 
       ws.on("close", () => {
         console.log("WebSocket client disconnected");
-        // Clear UI notifications on disconnect
-        this.apiServer!.setUINotifications(null as any);
+        this.apiServer!.removeUIClient(uiClient);
       });
 
       ws.on("error", (err) => {

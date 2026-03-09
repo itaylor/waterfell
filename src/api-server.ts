@@ -37,7 +37,7 @@ function logError<T extends (...args: any[]) => Promise<any>>(fn: T): T {
 export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
   private orchestrator: Orchestrator;
   private waterfellRoot: string;
-  private uiNotifications: BigBossUINotifications | null = null;
+  private uiClients: Set<BigBossUINotifications> = new Set();
 
   constructor(waterfellRoot: string, orchestrator: Orchestrator) {
     super();
@@ -45,30 +45,35 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
     this.orchestrator = orchestrator;
   }
 
-  // Set the UI notifications stub for server->client calls
-  setUINotifications(ui: BigBossUINotifications) {
-    this.uiNotifications = ui;
+  // Register a UI client for server->client calls
+  addUIClient(ui: BigBossUINotifications) {
+    this.uiClients.add(ui);
+  }
+
+  // Deregister a UI client
+  removeUIClient(ui: BigBossUINotifications) {
+    this.uiClients.delete(ui);
+  }
+
+  // Broadcast to all connected UI clients, ignoring individual failures
+  private async broadcast(
+    fn: (ui: BigBossUINotifications) => Promise<void>,
+  ): Promise<void> {
+    await Promise.allSettled([...this.uiClients].map((ui) => fn(ui)));
   }
 
   // Get callback for transcript updates.
   // TranscriptManager calls this with just metadata; we extract the routing fields from it.
   getTranscriptUpdateCallback() {
     return async (metadata: TranscriptMetadata) => {
-      if (this.uiNotifications) {
-        try {
-          await this.uiNotifications.onTranscriptUpdate(
-            metadata.project_id,
-            metadata.agent_name,
-            metadata.agent_day,
-            metadata,
-          );
-        } catch (error: any) {
-          console.error(
-            "Error sending transcript update to UI:",
-            error?.stack || error,
-          );
-        }
-      }
+      await this.broadcast((ui) =>
+        ui.onTranscriptUpdate(
+          metadata.project_id,
+          metadata.agent_name,
+          metadata.agent_day,
+          metadata,
+        ),
+      );
     };
   }
 
@@ -76,19 +81,16 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
   // Wired to StateManager.onChange so every state save pushes to the UI.
   getProjectStateUpdateCallback() {
     return async (state: ProjectState) => {
-      if (this.uiNotifications) {
-        try {
-          await this.uiNotifications.onProjectStateUpdate(
-            state.project_id,
-            state,
-          );
-        } catch (error: any) {
-          console.error(
-            "Error sending project state update to UI:",
-            error?.stack || error,
-          );
-        }
-      }
+      await this.broadcast((ui) =>
+        ui.onProjectStateUpdate(state.project_id, state),
+      );
+    };
+  }
+
+  // Get callback for execution errors from background phase runs.
+  getExecutionErrorCallback() {
+    return async (projectId: string, error: string) => {
+      await this.broadcast((ui) => ui.onExecutionError(projectId, error));
     };
   }
 
@@ -416,6 +418,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
       );
 
       // Run asynchronously so the UI response isn't blocked
+      const onError = this.getExecutionErrorCallback();
       this.orchestrator
         .deliverReplyAndResume(messageId, reply)
         .then((result) => {
@@ -425,6 +428,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         })
         .catch((err: any) => {
           console.error(`Failed to resume after reply:`, err);
+          onError(projectId, err?.message || String(err)).catch(() => {});
         });
     })();
   }
@@ -434,6 +438,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
       await this.orchestrator.loadProject(projectId);
 
       // Run phase execution asynchronously
+      const onError = this.getExecutionErrorCallback();
       this.orchestrator
         .executeCurrentPhase()
         .then((result) => {
@@ -443,6 +448,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         })
         .catch((err: any) => {
           console.error(`Phase execution failed:`, err);
+          onError(projectId, err?.message || String(err)).catch(() => {});
         });
 
       return {
@@ -535,14 +541,12 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
 
   async subscribeToProject(projectId: string): Promise<void> {
     return logError(async () => {
-      // TODO: Implement subscription mechanism for live updates
       console.log(`Subscribed to project ${projectId}`);
     })();
   }
 
   async unsubscribeFromProject(projectId: string): Promise<void> {
     return logError(async () => {
-      // TODO: Implement unsubscribe mechanism
       console.log(`Unsubscribed from project ${projectId}`);
     })();
   }

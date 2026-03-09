@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { getCapnWebStub } from "../api-client";
 import { useNavigate } from "../routes";
+import { addProjectId, setProjectState } from "../State";
 import type {
   CreateProjectRequest,
   CreateProjectResult,
@@ -39,6 +40,16 @@ export function CreateProjectView() {
       const result: CreateProjectResult = await api.createProject(request);
 
       if (result.success) {
+        // Register in global state so sidebar updates immediately
+        addProjectId(result.project_id);
+        // Fetch the full project state so the sidebar has something to render
+        api
+          .getProjectState(result.project_id)
+          .then((s) => {
+            setProjectState(result.project_id, s);
+          })
+          .catch(() => {});
+
         // Start phase execution (hiring session + team)
         api.runPhase(result.project_id).catch((err: any) => {
           console.error("Failed to start phase execution:", err);

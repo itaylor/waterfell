@@ -9,9 +9,6 @@ export type AppState = {
   // Currently selected project ID
   selectedProjectId: string | null;
 
-  // Refresh counter for forcing data refetches
-  refreshCounter: number;
-
   // WebSocket connection status
   connectionStatus:
     | "connecting"
@@ -19,8 +16,14 @@ export type AppState = {
     | "disconnected"
     | "reconnecting";
 
+  // Ordered list of project IDs for the sidebar (populated on connect, updated on create)
+  projectIds: string[];
+
   // Project states indexed by projectId (pushed from server via onProjectStateUpdate)
   projectStates: Record<string, ProjectState>;
+
+  // Execution errors indexed by projectId (pushed from server on background phase failure)
+  executionErrors: Record<string, string>;
 
   // Transcript metadata indexed by: projectId -> agentName -> day -> metadata
   transcripts: Record<
@@ -38,9 +41,10 @@ export type AppState = {
 // Initial state
 const initialState: AppState = {
   selectedProjectId: null,
-  refreshCounter: 0,
   connectionStatus: "connecting",
+  projectIds: [],
   projectStates: {},
+  executionErrors: {},
   transcripts: {},
   transcriptContent: {},
 };
@@ -64,15 +68,30 @@ export const setSelectedProject = (projectId: string | null) => {
   });
 };
 
-export const triggerRefresh = () => {
-  update((state) => {
-    state.refreshCounter++;
-  });
-};
-
 export const setConnectionStatus = (status: AppState["connectionStatus"]) => {
   update((state) => {
     state.connectionStatus = status;
+  });
+};
+
+// Called on connect: set the full ordered list of known project IDs
+export const setProjectIds = (ids: string[]) => {
+  update((state) => {
+    // Add any IDs not already tracked (preserves order of first appearance)
+    for (const id of ids) {
+      if (!state.projectIds.includes(id)) {
+        state.projectIds.push(id);
+      }
+    }
+  });
+};
+
+// Called when a new project is created: append to the list
+export const addProjectId = (projectId: string) => {
+  update((state) => {
+    if (!state.projectIds.includes(projectId)) {
+      state.projectIds.push(projectId);
+    }
   });
 };
 
@@ -82,6 +101,22 @@ export const setProjectState = (projectId: string, state: ProjectState) => {
     s.projectStates[projectId] = state;
   });
 };
+
+// Execution error updates (pushed from server on background phase failure)
+export const setExecutionError = (projectId: string, error: string) => {
+  update((s) => {
+    s.executionErrors[projectId] = error;
+  });
+};
+
+export const clearExecutionError = (projectId: string) => {
+  update((s) => {
+    delete s.executionErrors[projectId];
+  });
+};
+
+// Kept for any callers that haven't been updated yet
+export const triggerRefresh = () => {};
 
 // Transcript state updates
 export const setTranscriptMetadata = (

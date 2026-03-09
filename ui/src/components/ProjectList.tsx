@@ -1,17 +1,19 @@
 // ProjectList component - displays list of projects in left rail with routing
+// Derives data from global state (pushed via onProjectStateUpdate) instead of
+// one-shot useCapnWeb, so the sidebar stays live without any manual refresh.
 
-import { Suspense } from "react";
-import { useCapnWeb } from "../api-client";
+import { useSelector } from "../State";
 import { Link, useParams, useRoute } from "../routes";
-import type { ProjectListItem } from "../../../src/api-types";
+import type { ProjectState } from "../../../src/types";
 
 function ProjectListContent() {
-  const projects = useCapnWeb("listProjects");
+  const projectIds = useSelector((s) => s.projectIds);
+  const projectStates = useSelector((s) => s.projectStates);
 
   const params = useParams();
   const currentProjectId = "projectId" in params ? params.projectId : null;
 
-  if (!projects || projects.length === 0) {
+  if (projectIds.length === 0) {
     return (
       <div className="empty-state" style={{ padding: "40px 16px" }}>
         <div className="empty-state-icon">📋</div>
@@ -23,41 +25,52 @@ function ProjectListContent() {
 
   return (
     <div className="project-list">
-      {projects.map((project: ProjectListItem) => (
-        <ProjectListItem
-          key={project.project_id}
-          project={project}
-          isActive={project.project_id === currentProjectId}
-        />
-      ))}
+      {projectIds.map((projectId) => {
+        const state = projectStates[projectId];
+        if (!state) return null;
+        return (
+          <ProjectListItem
+            key={projectId}
+            state={state}
+            isActive={projectId === currentProjectId}
+          />
+        );
+      })}
     </div>
   );
 }
 
 interface ProjectListItemProps {
-  project: ProjectListItem;
+  state: ProjectState;
   isActive: boolean;
 }
 
-function ProjectListItem({ project, isActive }: ProjectListItemProps) {
+function ProjectListItem({ state, isActive }: ProjectListItemProps) {
+  const pendingCount =
+    state.messages?.filter((m) => m.to === "BigBoss" && m.status === "pending")
+      .length ?? 0;
+  const activeAgentCount = state.agents.filter(
+    (a) => a.status === "active",
+  ).length;
+
   return (
     <Link
       to="/project/:projectId"
-      params={{ projectId: project.project_id }}
+      params={{ projectId: state.project_id }}
       className="project-list-item"
       data-active={isActive}
       style={{ textDecoration: "none" }}
     >
       <div className="project-name">
-        <span>{project.project_name}</span>
-        {project.pending_message_count > 0 && (
-          <span className="pending-badge">{project.pending_message_count}</span>
+        <span>{state.project_name}</span>
+        {pendingCount > 0 && (
+          <span className="pending-badge">{pendingCount}</span>
         )}
       </div>
       <div className="project-meta">
-        <div>Phase: {project.current_phase}</div>
+        <div>Phase: {state.current_phase}</div>
         <div>
-          {project.agent_count} agent{project.agent_count !== 1 ? "s" : ""}
+          {activeAgentCount} agent{activeAgentCount !== 1 ? "s" : ""}
         </div>
       </div>
     </Link>
@@ -87,9 +100,7 @@ function RailFooter() {
 export function ProjectList() {
   return (
     <>
-      <Suspense fallback={<div className="loading">Loading projects...</div>}>
-        <ProjectListContent />
-      </Suspense>
+      <ProjectListContent />
       <RailFooter />
     </>
   );

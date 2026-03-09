@@ -4,7 +4,7 @@ import React, { useEffect } from "react";
 import { getCapnWebStub } from "../api-client";
 import { useParams, useNavigate, useRoute } from "../routes";
 import type { ProjectState } from "../../../src/types";
-import { useSelector, setProjectState } from "../State";
+import { useSelector, setProjectState, clearExecutionError } from "../State";
 import { PendingMessages } from "./PendingMessages";
 import { AgentTranscriptView } from "./AgentTranscriptView";
 import { Tabs, TabList, Tab, TabPanel } from "react-aria-components";
@@ -139,8 +139,24 @@ interface OverviewTabProps {
 }
 
 function OverviewTab({ projectId, state }: OverviewTabProps) {
+  const executionError = useSelector((s) => s.executionErrors[projectId]);
+
   return (
     <div>
+      {executionError && (
+        <div className="execution-error-banner">
+          <span className="execution-error-icon">⚠</span>
+          <span className="execution-error-message">
+            Phase execution failed: {executionError}
+          </span>
+          <button
+            className="execution-error-dismiss"
+            onClick={() => clearExecutionError(projectId)}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <PendingMessages projectId={projectId} />
 
       <div className="project-section">

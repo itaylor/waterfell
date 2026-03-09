@@ -1295,6 +1295,44 @@ button:disabled {
 
 /* Pending Messages */
 
+.execution-error-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid var(--error);
+    color: var(--error);
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin-bottom: 16px;
+}
+
+.execution-error-icon {
+    flex-shrink: 0;
+    font-size: 16px;
+}
+
+.execution-error-message {
+    flex: 1;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.execution-error-dismiss {
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    color: var(--error);
+    cursor: pointer;
+    padding: 0 4px;
+    font-size: 14px;
+    opacity: 0.7;
+}
+
+.execution-error-dismiss:hover {
+    opacity: 1;
+}
+
 .pending-messages {
     margin-bottom: 24px;
 }
