@@ -11,7 +11,10 @@
     "dev:server": "concurrently --kill-others \"npm run build:watch\" \"sleep 2 && nodemon dist/index.js start-server 3001\"",
     "dev:ui": "cd ui && npm run dev",
     "start": "node dist/index.js",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "test": "node --import tsx --test test/state-bridge.test.ts",
+    "test:api": "node --import tsx --test test/api.test.ts",
+    "test:all": "node --import tsx --test test/state-bridge.test.ts test/api.test.ts"
   },
   "keywords": [
     "orchestrator",
@@ -22,13 +25,13 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "@ai-sdk/mcp": "^1.0.0",
-    "@iarna/toml": "^2.2.5",
-    "@modelcontextprotocol/sdk": "^1.0.4",
     "@ai-sdk/anthropic": "^3.0.58",
+    "@ai-sdk/mcp": "^1.0.0",
     "@ai-sdk/openai": "^3.0.41",
+    "@iarna/toml": "^2.2.5",
     "@itaylor/agentic-loop": "^0.4.0",
     "@itaylor/agentic-team": "^0.3.1",
+    "@modelcontextprotocol/sdk": "^1.0.4",
     "ai-sdk-ollama": "^3.8.0",
     "capnweb": "^0.4.0",
     "cors": "^2.8.5",
@@ -45,6 +48,7 @@
     "@types/ws": "^8.5.13",
     "concurrently": "^9.2.1",
     "nodemon": "^3.1.11",
+    "tsx": "^4.21.0",
     "typescript": "^5.7.2"
   }
 }

@@ -161,8 +161,12 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         initial_constraints: request.initial_constraints,
       });
 
-      // Project created with manager agent. Phase execution is now
-      // triggered separately via run-phase / run-project endpoints.
+      // Push initial project state to all connected clients so the UI
+      // sidebar updates immediately without waiting for a subsequent save.
+      const initialState = await this.orchestrator.getProjectState();
+      await this.broadcast((ui) =>
+        ui.onProjectStateUpdate(projectId, initialState),
+      );
 
       return {
         project_id: projectId,
