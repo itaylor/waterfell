@@ -135,6 +135,8 @@ export class WaterfellServer {
       transitioned: result.transitioned,
       nextPhase: result.nextPhase,
       blockedAgents: result.blockedAgents,
+      parkedAgents: result.parkedAgents,
+      stopped: result.stopped,
     };
   }
 
@@ -200,8 +202,16 @@ export class WaterfellServer {
   }
 
   async stop(): Promise<void> {
-    // Close WebSocket server
+    // Close the MCP clients (and the agent-mcp process) first: that is what
+    // leaks if shutdown is cut short.
+    await this.orchestrator.shutdown();
+
+    // Close WebSocket server. Connected clients are terminated, otherwise the
+    // HTTP server below would wait for them forever.
     if (this.wss) {
+      for (const client of this.wss.clients) {
+        client.terminate();
+      }
       this.wss.close();
     }
 
@@ -211,6 +221,7 @@ export class WaterfellServer {
           console.log("Server stopped");
           resolve();
         });
+        this.server.closeAllConnections?.();
       } else {
         resolve();
       }

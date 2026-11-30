@@ -22,6 +22,7 @@ import type {
 import * as TOML from "@iarna/toml";
 import { TranscriptManager } from "./transcript-manager.js";
 import type { ProjectState } from "./types.js";
+import { isBigBoss } from "./types.js";
 
 function logError<T extends (...args: any[]) => Promise<any>>(fn: T): T {
   return (async (...args: any[]) => {
@@ -112,7 +113,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         // Count pending messages for BigBoss
         const pendingMessages =
           state.messages?.filter(
-            (m) => m.to === "BigBoss" && m.status === "pending",
+            (m) => isBigBoss(m.to) && m.status === "pending",
           ) || [];
 
         projects.push({
@@ -345,7 +346,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
 
       const pendingMessages =
         state.messages?.filter(
-          (m) => m.to === "BigBoss" && m.status === "pending",
+          (m) => isBigBoss(m.to) && m.status === "pending",
         ) || [];
 
       const result: PendingMessage[] = [];
@@ -408,7 +409,7 @@ export class BigBossAPIServer extends RpcTarget implements BigBossAPI {
         throw new Error(`Message ${messageId} not found`);
       }
 
-      if (originalMessage.to !== "BigBoss") {
+      if (!isBigBoss(originalMessage.to)) {
         throw new Error(`Message ${messageId} is not for BigBoss`);
       }
 

@@ -190,7 +190,13 @@ export class Orchestrator {
     }
 
     // Deliver the reply to the blocked agent
-    this.activeTeam.deliverMessageReply(messageId, replyContent);
+    const delivered = await this.activeTeam.deliverMessageReply(
+      messageId,
+      replyContent,
+    );
+    if (!delivered) {
+      throw new Error(`No pending message with ID ${messageId} to reply to.`);
+    }
 
     // Resume execution
     const config = await this.buildPhaseExecutorConfig();
@@ -477,13 +483,25 @@ export class Orchestrator {
   }
 
   /**
+   * Release everything the orchestrator holds outside this process: the MCP
+   * clients, and with them the agent-mcp child process (which removes its
+   * docker_shell container when it exits). Safe to call more than once and
+   * while a phase is running (its tool calls then fail).
+   */
+  async shutdown(): Promise<void> {
+    await this.closeMCPTools();
+  }
+
+  /**
    * Close MCP tools to release resources.
    */
   private async closeMCPTools(): Promise<void> {
-    if (this.mcpTools) {
-      console.log("Closing shared MCP tools...");
-      await this.mcpTools.close();
+    const tools = this.mcpTools;
+    if (tools) {
+      // Clear first so a concurrent shutdown doesn't close the clients twice.
       this.mcpTools = null;
+      console.log("Closing shared MCP tools...");
+      await tools.close();
     }
   }
 

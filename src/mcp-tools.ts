@@ -43,7 +43,10 @@ export async function createMCPTools(
 
   const agentMcpPath =
     config.agentMcpPath ||
+    process.env.AGENT_MCP_PATH ||
     path.resolve(__dirname, "../../agent-mcp/mcp-server/dist/index.js");
+  // agent-mcp is now a native (Rust) binary; only use `node` for .js entrypoints.
+  const isJsEntrypoint = /\.(c|m)?js$/.test(agentMcpPath);
   const dockerImage =
     config.dockerImage || process.env.AGENT_MCP_DOCKER_IMAGE || "node:24";
   const tavilyApiKey = config.tavilyApiKey || process.env.TAVILY_API_KEY;
@@ -57,8 +60,8 @@ export async function createMCPTools(
     // Set up agent-mcp client for file operations
     mcpClient = await createMCPClient({
       transport: new Experimental_StdioMCPTransport({
-        command: "node",
-        args: [agentMcpPath],
+        command: isJsEntrypoint ? "node" : agentMcpPath,
+        args: isJsEntrypoint ? [agentMcpPath] : [],
         env: {
           AGENT_MCP_DOCKER_IMAGE: dockerImage,
         },

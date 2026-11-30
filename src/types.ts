@@ -246,3 +246,11 @@ export interface NamePool {
   available_names: string[];
   allocated_names: Map<string, number>; // name -> highest number used
 }
+
+/**
+ * The `ask` tool's `to` field is free-form, so models address the human as
+ * "BigBoss", "Big Boss", "big_boss", etc. Match all of them.
+ */
+export function isBigBoss(recipient: string | undefined): boolean {
+  return !!recipient && /^big[\s_-]*boss$/i.test(recipient.trim());
+}

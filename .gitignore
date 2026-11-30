@@ -35,3 +35,6 @@ repos/*/
 # Temp files
 *.tmp
 .cache/
+
+# Test server output logs
+test-output/

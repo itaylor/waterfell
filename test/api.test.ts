@@ -18,7 +18,7 @@ describe("WebSocket connection", () => {
   let server: TestServerManager;
 
   before(async () => {
-    server = await TestServerManager.start();
+    server = await TestServerManager.start({ name: "websocket-connection" });
   });
 
   after(async () => {
@@ -71,7 +71,7 @@ describe("Workspace configuration", () => {
   let client: WaterfellTestClient;
 
   before(async () => {
-    server = await TestServerManager.start();
+    server = await TestServerManager.start({ name: "workspace-configuration" });
     client = await WaterfellTestClient.connect(server.port);
   });
 
@@ -126,7 +126,9 @@ describe("Project management — empty workspace", () => {
   let client: WaterfellTestClient;
 
   before(async () => {
-    server = await TestServerManager.start();
+    server = await TestServerManager.start({
+      name: "project-management-empty-workspace",
+    });
     client = await WaterfellTestClient.connect(server.port);
   });
 
@@ -208,6 +210,7 @@ describe("Project creation with git repo", () => {
     // Pass the repo in options so it's created and registered before the
     // server starts (orchestrator loads workspace config at startup).
     server = await TestServerManager.start({
+      name: "project-creation-with-git-repo",
       repos: [{ id: "myapp", displayName: "My App" }],
     });
     client = await WaterfellTestClient.connect(server.port);
@@ -296,7 +299,9 @@ describe("Push notifications — multi-client broadcast", () => {
   let client2: WaterfellTestClient;
 
   before(async () => {
-    server = await TestServerManager.start();
+    server = await TestServerManager.start({
+      name: "push-notifications-multi-client",
+    });
     [client1, client2] = await Promise.all([
       WaterfellTestClient.connect(server.port),
       WaterfellTestClient.connect(server.port),
@@ -363,7 +368,7 @@ describe("Transcript access", () => {
   let client: WaterfellTestClient;
 
   before(async () => {
-    server = await TestServerManager.start();
+    server = await TestServerManager.start({ name: "transcript-access" });
     client = await WaterfellTestClient.connect(server.port);
   });
 
@@ -409,7 +414,9 @@ describe("WaterfellTestClient — waitFor helpers", () => {
   let client: WaterfellTestClient;
 
   before(async () => {
-    server = await TestServerManager.start();
+    server = await TestServerManager.start({
+      name: "waterfell-test-client-waitfor-helpers",
+    });
     client = await WaterfellTestClient.connect(server.port);
   });
 

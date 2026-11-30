@@ -44,6 +44,7 @@ import type {
   ToolPolicyConfig,
   RoleDefinition,
 } from "./types.js";
+import { isBigBoss } from "./types.js";
 
 // ─── Public types ────────────────────────────────────────────────────────────
 
@@ -82,6 +83,10 @@ export interface PhaseResult {
   team?: AgentTeam;
   /** Total iterations the team ran */
   iterations: number;
+  /** Agents taken offline during the run (repeated failures or turn cap) */
+  parkedAgents: string[];
+  /** Whether the run ended because the team was stopped */
+  stopped: boolean;
   /** The phase that was executed */
   phase: string;
   /** Whether we auto-transitioned to the next phase */
@@ -141,21 +146,22 @@ export async function executePhase(
       blockedAgents: [],
       team: teamResult.team,
       iterations: teamResult.iterations,
+      parkedAgents: teamResult.parkedAgents,
+      stopped: teamResult.stopped,
       phase,
       transitioned: !!nextPhase,
       nextPhase,
     };
   }
 
-  // Team is blocked on BigBoss
-  logger.info(
-    `Phase ${phase} paused — ${teamResult.blockedAgents.length} agent(s) blocked on BigBoss`,
-  );
+  logIncompleteRun(logger, phase, teamResult);
   return {
     complete: false,
     blockedAgents: teamResult.blockedAgents,
     team: teamResult.team,
     iterations: teamResult.iterations,
+    parkedAgents: teamResult.parkedAgents,
+    stopped: teamResult.stopped,
     phase,
     transitioned: false,
   };
@@ -185,6 +191,8 @@ export async function resumePhaseExecution(
       blockedAgents: [],
       team,
       iterations: result.iterations,
+      parkedAgents: result.parkedAgents,
+      stopped: result.stopped,
       phase,
       transitioned: !!nextPhase,
       nextPhase,
@@ -192,11 +200,17 @@ export async function resumePhaseExecution(
   }
 
   const blockedQuestions = await extractBigBossQuestions(config, result);
-  return {
+  const incomplete = {
     complete: false,
     blockedAgents: blockedQuestions,
     team,
     iterations: result.iterations,
+    parkedAgents: result.parkedAgents,
+    stopped: result.stopped,
+  };
+  logIncompleteRun(logger, phase, incomplete);
+  return {
+    ...incomplete,
     phase,
     transitioned: false,
   };
@@ -329,6 +343,12 @@ async function runHiringSession(
   logger.info(
     `Hiring session complete: ${result.totalTurns} turns, reason: ${result.completionReason}`,
   );
+  if (result.completionReason === "error") {
+    throw new Error(
+      `Hiring session for phase ${phase} failed: ${result.error instanceof Error ? result.error.message : String(result.error)}`,
+      { cause: result.error },
+    );
+  }
 
   // Declare the phase contract as active (the manager wrote it during the hiring session)
   const currentState = await config.stateManager.getState();
@@ -367,6 +387,8 @@ interface TeamExecutionResult {
   blockedAgents: BigBossQuestion[];
   team: AgentTeam;
   iterations: number;
+  parkedAgents: string[];
+  stopped: boolean;
 }
 
 /**
@@ -719,6 +741,8 @@ async function runTeamExecution(
     blockedAgents: blockedQuestions,
     team,
     iterations: result.iterations,
+    parkedAgents: result.parkedAgents,
+    stopped: result.stopped,
   };
 }
 
@@ -971,6 +995,34 @@ async function transitionToNextPhase(
 // ─── Helper functions ────────────────────────────────────────────────────────
 
 /**
+ * Log why a team run ended without completing the phase goal.
+ */
+function logIncompleteRun(
+  logger: Logger,
+  phase: string,
+  result: {
+    blockedAgents: unknown[];
+    parkedAgents: string[];
+    stopped: boolean;
+  },
+): void {
+  if (result.stopped) {
+    logger.info(`Phase ${phase} stopped before its goal was complete`);
+  } else if (result.blockedAgents.length > 0) {
+    logger.info(
+      `Phase ${phase} paused — ${result.blockedAgents.length} agent(s) blocked on BigBoss`,
+    );
+  } else {
+    logger.error(
+      `Phase ${phase} made no further progress without completing its goal` +
+        (result.parkedAgents.length > 0
+          ? ` (agents taken offline: ${result.parkedAgents.join(", ")})`
+          : ""),
+    );
+  }
+}
+
+/**
  * Extract BigBoss questions from a team run result.
  */
 async function extractBigBossQuestions(
@@ -984,7 +1036,7 @@ async function extractBigBossQuestions(
 
   for (const blocked of result.blockedAgents) {
     const msg = state.messages?.find((m) => m.id === blocked.messageId);
-    if (msg && msg.to === "BigBoss") {
+    if (msg && isBigBoss(msg.to)) {
       // Load message content from disk
       let question = "(question not found)";
       try {

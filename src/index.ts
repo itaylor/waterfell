@@ -6,6 +6,37 @@ import type { PhaseResult } from "./phase-executor.js";
 
 import * as path from "path";
 import * as fs from "fs/promises";
+import { isBigBoss } from "./types.js";
+
+/**
+ * Run `cleanup` once on SIGINT/SIGTERM, then exit with the conventional
+ * 128+signal code. A second signal, or cleanup taking longer than 10s, exits
+ * immediately.
+ */
+function installShutdownHandlers(cleanup: () => Promise<void>): void {
+  let shuttingDown = false;
+  const onSignal = async (signal: NodeJS.Signals) => {
+    const code = signal === "SIGINT" ? 130 : 143;
+    if (shuttingDown) {
+      process.exit(code);
+    }
+    shuttingDown = true;
+    console.log(`\nReceived ${signal}, shutting down...`);
+    const timer = setTimeout(() => {
+      console.error("Shutdown timed out, exiting");
+      process.exit(code);
+    }, 10_000);
+    try {
+      await cleanup();
+    } catch (err) {
+      console.error("Error during shutdown:", err);
+    }
+    clearTimeout(timer);
+    process.exit(code);
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+}
 
 async function main() {
   const args = process.argv.slice(2);
@@ -16,6 +47,12 @@ async function main() {
 
   const orchestrator = new Orchestrator(waterfellRoot);
 
+  // On SIGINT/SIGTERM, release the MCP clients (and the agent-mcp child
+  // process) before exiting. `start-server` replaces the cleanup with
+  // server.stop(), which also does this.
+  let cleanup: () => Promise<void> = () => orchestrator.shutdown();
+  installShutdownHandlers(() => cleanup());
+
   try {
     switch (command) {
       case "start-server":
@@ -24,28 +61,9 @@ async function main() {
           port,
           waterfellRoot,
         });
+        cleanup = () => server.stop();
         await server.start();
         console.log("\nPress Ctrl+C to stop the server");
-
-        // Handle graceful shutdown
-        const shutdown = async () => {
-          console.log("\nShutting down...");
-          try {
-            // Add timeout to prevent hanging
-            await Promise.race([
-              server.stop(),
-              new Promise((_, reject) =>
-                setTimeout(() => reject(new Error("Shutdown timeout")), 5000),
-              ),
-            ]);
-          } catch (err) {
-            console.error("Error during shutdown:", err);
-          }
-          process.exit(0);
-        };
-
-        process.on("SIGINT", shutdown);
-        process.on("SIGTERM", shutdown);
         break;
 
       case "init":
@@ -152,7 +170,7 @@ async function main() {
         await orchestrator.loadProject(inboxProjectId);
         const inboxState = await orchestrator.getProjectState();
         const pendingAsks = (inboxState.messages || []).filter(
-          (m) => m.to === "BigBoss" && m.status === "pending",
+          (m) => isBigBoss(m.to) && m.status === "pending",
         );
 
         if (pendingAsks.length === 0) {
@@ -248,6 +266,14 @@ function printPhaseResult(result: PhaseResult): void {
   console.log(`  Transitioned: ${result.transitioned}`);
   if (result.nextPhase) {
     console.log(`  Next phase: ${result.nextPhase}`);
+  }
+  if (result.stopped) {
+    console.log(`  Stopped: true`);
+  }
+  if (result.parkedAgents.length > 0) {
+    console.log(
+      `  Agents taken offline: ${result.parkedAgents.join(", ")}`,
+    );
   }
   if (result.blockedAgents.length > 0) {
     console.log(`\n  Blocked agents (waiting for BigBoss):`);

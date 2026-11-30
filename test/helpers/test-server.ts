@@ -3,10 +3,71 @@
 // random free port, and tears everything down cleanly on stop().
 
 import * as fs from "fs/promises";
+import * as fss from "fs";
 import * as path from "path";
 import * as os from "os";
 import * as net from "net";
 import { WaterfellServer } from "../../src/server.js";
+
+// ─── Console redirection ──────────────────────────────────────────────────────
+
+/**
+ * Redirect all console output to a file for the duration of fn(), then restore.
+ * Returns a cleanup function that flushes and closes the stream.
+ */
+function openLogStream(logFile: string): {
+  write: (s: string) => void;
+  close: () => Promise<void>;
+} {
+  fss.mkdirSync(path.dirname(logFile), { recursive: true });
+  const stream = fss.createWriteStream(logFile, { flags: "a" });
+  const write = (s: string) => stream.write(s + "\n");
+  const close = () =>
+    new Promise<void>((resolve, reject) => {
+      stream.end((err: Error | null | undefined) =>
+        err ? reject(err) : resolve(),
+      );
+    });
+  return { write, close };
+}
+
+type ConsoleMethods = "log" | "error" | "warn" | "info" | "debug";
+const CONSOLE_METHODS: ConsoleMethods[] = [
+  "log",
+  "error",
+  "warn",
+  "info",
+  "debug",
+];
+
+/** Patch console to write to `write` instead of stdout/stderr. Returns restore fn. */
+function patchConsole(write: (s: string) => void): () => void {
+  const originals: Record<ConsoleMethods, (...args: unknown[]) => void> =
+    {} as any;
+  for (const method of CONSOLE_METHODS) {
+    originals[method] = console[method].bind(console);
+    console[method] = (...args: unknown[]) => {
+      write(
+        args
+          .map((a) => (typeof a === "string" ? a : JSON.stringify(a, null, 2)))
+          .join(" "),
+      );
+    };
+  }
+  return () => {
+    for (const method of CONSOLE_METHODS) {
+      console[method] = originals[method];
+    }
+  };
+}
+
+/** Sanitise a string for use as a filename component. */
+function sanitiseName(name: string): string {
+  return name
+    .replace(/[^a-z0-9]+/gi, "-")
+    .replace(/^-|-$/g, "")
+    .toLowerCase();
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -128,6 +189,19 @@ export interface TestWorkspaceOptions {
     name?: string;
     defaultBranch?: string;
   }>;
+
+  /**
+   * Human-readable name for this server instance (e.g. the describe-block name).
+   * Used to derive the log file name under test-output/.
+   * If omitted, server output goes to the console as normal.
+   */
+  name?: string;
+
+  /**
+   * Directory to write server log files into.
+   * Defaults to "test-output" relative to the project root.
+   */
+  logDir?: string;
 }
 
 export class TestServerManager {
@@ -137,8 +211,12 @@ export class TestServerManager {
   /** Absolute path to the temporary workspace root. */
   workspaceRoot!: string;
 
+  /** Path of the log file for this instance, if logging is active. */
+  logFile?: string;
+
   private server!: WaterfellServer;
   private cleanupCallbacks: Array<() => Promise<void>> = [];
+  private restoreConsole?: () => void;
 
   // ─── Factory ─────────────────────────────────────────────────────────────
 
@@ -155,6 +233,21 @@ export class TestServerManager {
   }
 
   private async _start(options: TestWorkspaceOptions): Promise<void> {
+    // 0. Set up console redirection if a name was provided
+    if (options.name) {
+      const logDir = options.logDir ?? path.join(process.cwd(), "test-output");
+      this.logFile = path.join(logDir, `${sanitiseName(options.name)}.log`);
+      const { write, close } = openLogStream(this.logFile);
+      this.restoreConsole = patchConsole(write);
+      this.cleanupCallbacks.push(async () => {
+        if (this.restoreConsole) {
+          this.restoreConsole();
+          this.restoreConsole = undefined;
+        }
+        await close();
+      });
+    }
+
     // 1. Create temp workspace directory
     this.workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "waterfell-test-"),
